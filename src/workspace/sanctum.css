@@ -1,0 +1,87 @@
+.ws-scroll { --ws-bg:#100c16; --ws-panel:#1e1623; --ws-line:#493749; --ws-brass:#ffab67; background:#100c16; }
+.sanctum-bar { min-height:64px; padding:12px max(5vw,20px); display:flex; align-items:center; justify-content:space-between; gap:12px; background:#100c16; border-bottom:1px solid #463249; }
+.sanctum-brand { display:inline-flex; align-items:center; gap:12px; color:#ff833e; text-decoration:none; font:26px Georgia,serif; }
+.sanctum-brand span { color:#f5e4c9; font-variant:small-caps; letter-spacing:.13em; }
+.sanctum-bar .ws-nav { align-self:center; padding:0; }
+.sanctum-hero { isolation:isolate; overflow:hidden; position:relative; background:#15110e; border-bottom:1px solid #80623e; }
+.sanctum-hero::before,.sanctum-hero::after,.sanctum-light,.sanctum-dust,.sanctum-blessing { content:''; position:absolute; inset:0; pointer-events:none; z-index:-1; }
+.sanctum-hero::before { background:url('/harvest-night.jpg') 70% 50% / cover; animation:sanctum-arrive 2s ease-out both; }
+.sanctum-hero::after { background:linear-gradient(90deg,#0e0c0df5,#100d0de8 25%,#110d0f9c 47%,transparent 72%),linear-gradient(0deg,#100c16,transparent 19%); }
+.sanctum-light,.sanctum-dust,.sanctum-blessing { z-index:0; }
+.sanctum-light { opacity:.12; background:conic-gradient(from 188deg at 78% 0%,transparent, #ffe2a989 9deg,transparent 13deg,#edc37a7a 19deg,transparent 27deg); transition:opacity 1s; }
+.sanctum-hero:focus-within .sanctum-light { opacity:.48; }
+.sanctum-hero[data-ready=true] .sanctum-light { opacity:.9; }
+.sanctum-dust i { width:3px; height:3px; border-radius:50%; position:absolute; background:#ffdb94; box-shadow:0 0 7px #ffc876; animation:sanctum-ash 8s ease-in-out infinite; }
+.sanctum-content { position:relative; max-width:1440px; margin:auto; padding:clamp(40px,5vw,78px) max(5vw,20px) 42px; animation:sanctum-rise .8s ease-out both; }
+.sanctum-label,.sanctum-form h2.sanctum-label { font:600 10px/1.5 var(--label); text-transform:uppercase; letter-spacing:.27em; color:#ffab67; margin:0 0 13px; }
+.sanctum-label::before { content:''; display:inline-block; width:32px; height:1px; vertical-align:middle; margin-right:12px; background:#b08a55; }
+.sanctum-hero h1 { color:#fff0da; font:normal clamp(48px,6.3vw,99px)/.94 Georgia,serif; letter-spacing:-.06em; }
+.sanctum-hero h1 em { color:#ff934e; font-weight:normal; }
+.sanctum-intro { max-width:45ch; color:#dfd3c4; font:17px/1.45 Georgia,serif; margin:18px 0 23px; }
+.sanctum-form { max-width:480px; padding:20px clamp(15px,2vw,26px); background:linear-gradient(115deg,#2a1b2bf5,#17121cee); border:1px solid #644052; box-shadow:inset 0 1px #b08d5844,0 12px 45px #0006; }
+.sanctum-field { display:flex; align-items:center; border:1px solid #66574b; background:#100f11; transition:box-shadow .4s,border-color .4s; }
+.sanctum-field span { padding-left:12px; color:#d3ad7b; font:19px Georgia,serif; }
+.sanctum-field input[type=url] { border:0; background:transparent; padding:12px; outline:0; min-width:0; }
+.sanctum-field:focus-within { box-shadow:0 0 0 2px #ffa65e,0 0 25px #ffc77532; }
+[data-ready=true] .sanctum-field { border-color:#ffac68; }
+.sanctum-form .ws-check { margin:12px 0; }
+.sanctum-form .ws-check label { font-size:12px; line-height:1.5; color:#d1c6b9; }
+.sanctum-form .ws-button { width:100%; background:linear-gradient(110deg,#ed7638,#ffb865,#ec7739); color:#21160f; font-weight:750; letter-spacing:.14em; padding:14px; }
+.sanctum-form .ws-button:hover:not(:disabled) { background:#ffd099; box-shadow:0 0 24px #edbe7533; }
+.sanctum-form .ws-notice { background:transparent; border:0; padding:12px 0 0; font-size:12px; }
+.sanctum-main .ws-main { padding-top:26px; max-width:1280px; }
+.sanctum-main .ws-card { background:linear-gradient(120deg,#251a2a,#17121c); border-color:#493549; }
+.sanctum-agents.ws-card { background:transparent; padding:0; border:0; box-shadow:none; }
+.sanctum-agents::before { display:none; }
+/* Each spirit has its own portrait in the painted triptych. */
+.sanctum-agents .ws-role { --aura:#bc8fff; position:relative; isolation:isolate; overflow:hidden; padding:24px 36% 22px 18px; min-height:148px; align-content:end; opacity:1; background:#1e1725; border-color:#503950; border-left-color:var(--aura); }
+.sanctum-agents .ws-role--fixer { --aura:#ff7960; }
+.sanctum-agents .ws-role--tester { --aura:#74d5b1; }
+.spirit-portrait { position:absolute; z-index:-1; inset:0 0 0 auto; width:56%; background-image:url('/harvest-spirits.jpg'); background-size:300% 100%; background-position:left center; mask-image:linear-gradient(90deg,transparent,#000 40%); transition:transform .65s; }
+.ws-role--fixer .spirit-portrait { background-position:center; }
+.ws-role--tester .spirit-portrait { background-position:right; }
+.sanctum-agents .ws-role:hover .spirit-portrait,.sanctum-agents .ws-role.is-active .spirit-portrait { transform:scale(1.045); }
+.sanctum-agents .ws-role b { font:26px/1.1 Georgia,serif; color:#fff0df; }
+.sanctum-agents .ws-role > span { color:var(--aura); }
+.sanctum-agents .ws-role p { color:#d7c9d5; text-shadow:0 1px 4px #100b12; }
+.sanctum-blessing { display:grid; place-items:center; left:40%; animation:sanctum-seal 2.1s ease-out both; background:radial-gradient(ellipse,#ffe4a855,transparent 55%); }
+.sanctum-blessing i { position:absolute; width:min(30vw,310px); aspect-ratio:1; border:2px solid #ffb883; border-radius:50%; box-shadow:0 0 22px #efb95f88,inset 0 0 22px #efb95f66; }
+.sanctum-blessing i:nth-child(2) { scale:.83; border-style:dashed; }
+.sanctum-blessing i:nth-child(3) { scale:.62; border-radius:0; rotate:45deg; }
+[data-sending=true] .sanctum-field { animation:sanctum-prayer .9s ease-in-out infinite alternate; }
+@keyframes sanctum-seal { 0%{opacity:0;transform:scale(.6) rotate(-13deg)} 30%{opacity:1} 100%{opacity:0;transform:scale(1.25) rotate(8deg)} }
+@keyframes sanctum-prayer { to{box-shadow:0 0 30px #edc67c99} }
+@keyframes sanctum-arrive { from{transform:scale(1.045);opacity:.4} }
+@keyframes sanctum-rise { from{opacity:0;transform:translateY(12px)} }
+@keyframes sanctum-ash { 0%,100%{opacity:0;transform:translate(0,18px)} 45%{opacity:.82} 90%{opacity:0;transform:translate(16px,-48px)} }
+@media(max-width:690px) {
+.sanctum-bar { flex-wrap:wrap; }
+.sanctum-bar .ws-nav { font-size:11px; gap:7px; }
+.sanctum-hero::before { background-position:69% top; background-size:auto 450px; background-repeat:no-repeat; }
+.sanctum-hero::after { background:linear-gradient(0deg,#100c16 20%,transparent 78%),linear-gradient(90deg,#100d0eee,transparent); }
+.sanctum-content { padding-top:36px; }
+.sanctum-intro { max-width:28ch; }
+.sanctum-blessing { inset:0; }
+}
+.harvest-fog,.harvest-flight { position:absolute; pointer-events:none; z-index:0; }
+.harvest-fog { inset:42% -6% 0; background:radial-gradient(ellipse at 68% 80%,#be89eb38,transparent 31%),radial-gradient(ellipse at 84% 62%,#c7b3f529,transparent 22%); animation:harvest-drift 13s ease-in-out infinite alternate; }
+.sanctum-light { background:radial-gradient(ellipse at 78% 64%,#ff6c274f,transparent 28%),radial-gradient(ellipse at 66% 15%,#af89fc55,transparent 36%); mix-blend-mode:screen; }
+.sanctum-dust i { background:#ff9556; box-shadow:0 0 6px #ff761f; }
+.harvest-flight { inset:7% 0 auto 52%; height:22%; overflow:hidden; }
+.harvest-flight i { position:absolute; left:-10%; top:32%; width:27px; height:13px; animation:harvest-fly 13s linear infinite; }
+.harvest-flight i::before { content:''; display:block; height:100%; background:#171020; clip-path:polygon(0 9%,23% 22%,44% 54%,45% 28%,51% 45%,56% 28%,57% 53%,77% 18%,100% 0,83% 53%,74% 52%,65% 79%,58% 70%,50% 100%,41% 72%,33% 81%,24% 56%,16% 57%); animation:harvest-wing .34s ease-in-out infinite alternate; }
+.harvest-flight i:nth-child(2) { top:44%; width:20px; animation-delay:-.8s; }
+.harvest-flight i:nth-child(3) { top:18%; width:17px; animation-delay:-2.1s; }
+@keyframes harvest-fly { 0%{left:-10%;transform:translateY(8px) rotate(-8deg)} 32%{transform:translateY(-15px) rotate(4deg)} 61%,100%{left:108%;transform:translateY(6px)} }
+@keyframes harvest-wing { to{transform:scaleY(.35)} }
+@keyframes harvest-drift { to{transform:translate3d(4%,-4%,0) scale(1.06)} }
+@media(max-width:690px) {
+.sanctum-hero::before { background-position:78% top; background-size:auto 380px; }
+.sanctum-hero::after { background:linear-gradient(0deg,#100c16 40%,transparent 72%),linear-gradient(90deg,#100b15d9,transparent 85%); }
+.sanctum-content { padding-top:72px; }
+.harvest-flight { left:24%; }
+}
+@media(prefers-reduced-motion:reduce) {
+.sanctum-hero *, .sanctum-hero *::before, .sanctum-hero::before { animation:none!important; }
+.sanctum-blessing { display:none; }
+}

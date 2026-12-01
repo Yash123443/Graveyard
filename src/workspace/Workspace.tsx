@@ -4,6 +4,7 @@ import { useRepairJob, type StreamState } from './useRepairJob'
 import { buildResultModel } from './result'
 import ResultPanel from './ResultPanel'
 import './workspace.css'
+import './sanctum.css'
 
 const STAGES = ['queued', 'cloning', 'analyzing', 'diagnosing', 'repairing', 'building', 'testing', 'verifying', 'done'] as const
 
@@ -56,6 +57,7 @@ export default function Workspace() {
   const [url, setUrl] = useState('')
   const [consent, setConsent] = useState(false)
   const [touched, setTouched] = useState(false)
+  const [seal, setSeal] = useState(0)
   const main = useRef<HTMLElement>(null)
   const ids = { url: useId(), hint: useId(), consent: useId() }
 
@@ -74,6 +76,7 @@ export default function Workspace() {
     setTouched(true)
     if (!canSubmit) return
     if (await repo.submit(trimmed)) {
+      setSeal(n => n + 1)
       setUrl('')
       setConsent(false)
       setTouched(false)
@@ -87,31 +90,26 @@ export default function Workspace() {
   return (
     <div className="ws-scroll">
       <button type="button" className="ws-skip" onClick={() => main.current?.focus()}>Skip to workspace</button>
-      <header className="ws-header">
-        <div>
-          <p className="ws-eyebrow">GRAVEYARD · RESEARCH DESK</p>
-          <h1>Repair Workspace</h1>
-        </div>
-        <nav className="ws-nav" aria-label="Workspace">
-          <HealthBadge />
-          <a className="ws-link" href={`${window.location.pathname}${window.location.search}`}>Return to the cemetery</a>
-        </nav>
+      <header className="sanctum-bar">
+        <a className="sanctum-brand" href={window.location.pathname}><svg aria-hidden="true" viewBox="0 0 32 36" width="29" height="33" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M5 19C0 1 29-2 28 15c0 4-1 6-4 8l-1 6-4 1-1 3h-6l-1-4-4-1v-6z"/><path fill="currentColor" d="m7 15 6 2-1 4-4-1zm12 2 6-3-1 6-4 1zm-4 7 2-4 2 4z"/><path d="m13 27 1 4m4-4v4M18 3l-3 5 3 2-2 3"/></svg><span>Graveyard</span></a>
+        <nav className="ws-nav" aria-label="Workspace"><HealthBadge /><a className="ws-link" href={window.location.pathname}>Cemetery ↗</a></nav>
       </header>
-
-      <main ref={main} tabIndex={-1} className="ws-main" aria-label="Repair workspace">
-        <section className="ws-notice" aria-label="Current capabilities">
-          <strong>Honest status.</strong> Jobs are only evaluated if the operator started the opt-in worker; without it a queued job
-          stays queued until you cancel it. The worker handles operator-pinned repositories, and an operator may also enable a
-          read-only intake of unpinned public repositories that only inspects source. A patch is called a repair only after it
-          passed install, build and the original tests offline in a disposable copy, and nothing is ever applied to your repository.
-        </section>
-
-        <div className="ws-grid">
-          <section className="ws-card" aria-labelledby="ws-submit-title">
-            <h2 id="ws-submit-title">Open a case</h2>
+      <main ref={main} tabIndex={-1} className="sanctum-main" aria-label="Repair workspace">
+        <div className="sanctum-hero" data-ready={urlValid} data-sending={repo.busy === 'submitting'}>
+          <div className="harvest-fog" aria-hidden="true" />
+          <div className="harvest-flight" aria-hidden="true"><i/><i/><i/></div>
+          <div className="sanctum-light" aria-hidden="true" />
+          <div className="sanctum-dust" aria-hidden="true">{Array.from({length: 18}, (_, i) => <i key={i} style={{left: ((i * 37 + 11) % 100) + '%', top: ((i * 23 + 7) % 100) + '%', animationDelay: (-i * .83) + 's'}} />)}</div>
+          {seal > 0 && <div key={seal} aria-hidden="true" className="sanctum-blessing" onAnimationEnd={() => setSeal(0)}><i/><i/><i/></div>}
+          <div className="sanctum-content">
+            <p className="sanctum-label">Repository repair workspace</p>
+            <h1>The Resurrection<br/><em>Chamber</em></h1>
+            <p className="sanctum-intro">Unearth what broke your repository. Send the spirits a GitHub link to begin the investigation.</p>
+          <section className="sanctum-form" aria-labelledby="ws-submit-title">
+            <h2 id="ws-submit-title" className="sanctum-label">Open a case</h2>
             <form onSubmit={onSubmit} noValidate>
               <label htmlFor={ids.url}>Public GitHub repository URL</label>
-              <input
+              <div className="sanctum-field"><span aria-hidden="true">⌘</span><input
                 id={ids.url}
                 type="url"
                 inputMode="url"
@@ -123,26 +121,37 @@ export default function Workspace() {
                 aria-invalid={touched && !urlValid}
                 aria-describedby={ids.hint}
                 onChange={(e) => setUrl(e.target.value)}
-              />
+              /></div>
               <p id={ids.hint} className={touched && !urlValid ? 'ws-hint ws-hint--error' : 'ws-hint'}>
                 {touched && !urlValid ? 'Enter a URL like https://github.com/owner/repo.' : 'Public repositories only. No GitHub login is needed.'}
               </p>
               <div className="ws-check">
                 <input id={ids.consent} type="checkbox" checked={consent} disabled={repo.hasJob} onChange={(e) => setConsent(e.target.checked)} />
                 <label htmlFor={ids.consent}>
-                  I consent to this service cloning and analysing this public repository. I understand a repair is reported only
-                  if it passes verification, and that most repositories are not supported yet.
+                  Allow inspection, isolated builds and tests, and optional Kiro review of the limited facts described below.
                 </label>
               </div>
               <button className="ws-button" type="submit" disabled={repo.hasJob || repo.busy !== 'idle'}>
-                {repo.busy === 'submitting' ? 'Submitting…' : 'Submit for repair'}
+                {repo.busy === 'submitting' ? 'Submitting…' : 'Open investigation   →'}
               </button>
               {touched && !consent && <p className="ws-hint ws-hint--error" role="alert">Consent is required before submitting.</p>}
               {repo.hasJob && <p className="ws-hint">A job is already open in this tab. Finish or forget it to open another.</p>}
               {repo.submitError && <p className="ws-error" role="alert">{repo.submitError}</p>}
             </form>
+        <details className="ws-notice"><summary>What GRAVEYARD can check</summary><p>
+          Jobs are only evaluated if the operator started the opt-in worker; without it a queued job
+          stays queued until you cancel it. Depending on the worker settings, a public link can receive a source inspection
+          or an offline build and test run. A patch is called a repair only after it
+          passed install, build and the original tests offline in a disposable copy, and nothing is ever applied to your repository.
+          If the operator also turned on the optional Kiro review of unpinned inspections, one request goes to Kiro with only bounded
+          structured facts: the file count, the detected project kind, audit counts, sanitized policy findings, and the declared
+          build, test and install-hook commands as untrusted text. No repository file is sent. Kiro&apos;s overview is advisory and is
+          shown apart from the measured facts.</p></details>
           </section>
-
+          </div>
+        </div>
+        <div className="ws-main">
+        {repo.hasJob && <div className="ws-grid">
           <section className="ws-card" aria-labelledby="ws-job-title">
             <h2 id="ws-job-title">Current job</h2>
             {!repo.hasJob && <p className="ws-muted">No job in this tab.</p>}
@@ -171,9 +180,9 @@ export default function Workspace() {
             )}
             {repo.hasJob && job?.status === 'queued' && <p className="ws-hint">Cancel it before clearing: the access token exists only in this tab.</p>}
           </section>
-        </div>
+        </div>}
 
-        <section className="ws-card" aria-labelledby="ws-stage-title">
+        {repo.hasJob && <section className="ws-card" aria-labelledby="ws-stage-title">
           <h2 id="ws-stage-title">Stage timeline</h2>
           <ol className="ws-stages">
             {STAGES.map((stage, index) => {
@@ -187,17 +196,17 @@ export default function Workspace() {
             })}
           </ol>
           <p className="ws-hint">Only the stage reported by the backend is marked. Nothing is inferred or simulated.</p>
-        </section>
+        </section>}
 
-        <section className="ws-card" aria-labelledby="ws-roles-title">
-          <h2 id="ws-roles-title">Agents</h2>
+        <section className="ws-card sanctum-agents" aria-labelledby="ws-roles-title">
+          <h2 id="ws-roles-title">The three spirits</h2>
           <ul className="ws-roles">
             {ROLES.map((role) => {
               const active = running && (role.stages as readonly string[]).includes(job?.stage ?? '')
               return (
                 <li key={role.name} className={`ws-role ws-role--${role.tone}${active ? ' is-active' : ''}`}>
-                  <b>{role.name}</b>
-                  <span>{active ? 'Active' : 'Inactive'}</span>
+                  <i className="spirit-portrait" aria-hidden="true" /><b>{role.name}</b>
+                  <span>{active ? 'Active' : 'Dormant'}</span>
                   <p>{role.duty}</p>
                 </li>
               )
@@ -205,7 +214,7 @@ export default function Workspace() {
           </ul>
         </section>
 
-        <div className="ws-grid">
+        {repo.hasJob && <div className="ws-grid">
           <section className="ws-card" aria-labelledby="ws-events-title">
             <h2 id="ws-events-title">Event log</h2>
             <p className="ws-feed" role="status">
@@ -223,9 +232,9 @@ export default function Workspace() {
               </ol>
             )}
           </section>
-        </div>
+        </div>}
 
-        <section className="ws-card" aria-labelledby="ws-result-title" aria-busy={repo.resultState === 'loading'}>
+        {repo.hasJob && <section className="ws-card" aria-labelledby="ws-result-title" aria-busy={repo.resultState === 'loading'}>
           <h2 id="ws-result-title">Result</h2>
           {!repo.hasJob && <p className="ws-muted">No job in this tab.</p>}
           {repo.hasJob && job && !repo.terminal && <p className="ws-muted">The job has not finished. Its result appears here when it does.</p>}
@@ -239,7 +248,8 @@ export default function Workspace() {
             </div>
           )}
           {resultModel && repo.jobId && <ResultPanel model={resultModel} jobId={repo.jobId} />}
-        </section>
+        </section>}
+        </div>
       </main>
     </div>
   )
