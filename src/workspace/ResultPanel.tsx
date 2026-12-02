@@ -38,10 +38,73 @@ function Stages({ title, rows }: { title: string; rows: StageRow[] }) {
   )
 }
 
+function InspectionReport({ model }: { model: ResultModel }) {
+  const project = model.projectSummary
+  if (project === null) return null
+  const isSite = project.kind === 'static-site'
+  const npmBlocked = project.kind === 'npm-project' && model.inspection?.rootChecksPassed === false
+  const siteProblems = model.siteClassification?.problems ?? []
+  const review = model.kiroReview
+
+  return (
+    <div className="ws-result">
+      <p className="ws-verdict ws-verdict--neutral" role="status">
+        <strong>{isSite ? 'Website files checked' : 'Inspection complete · build and tests skipped'}</strong>
+      </p>
+      <div className="ws-substage">
+        <h3>What happened</h3>
+        <p>{isSite
+          ? 'GRAVEYARD checked that links and images point to files in the repository. The website still needs to be opened and tested in a browser.'
+          : 'GRAVEYARD read the project files. It did not install dependencies, build the project, or run its tests.'}</p>
+        {siteProblems.length > 0 && (
+          <ul className="ws-findings" aria-label="Website issues">
+            {siteProblems.map((problem, index) => <li key={index}>{problem}</li>)}
+          </ul>
+        )}
+      </div>
+      <div className="ws-substage">
+        <h3>{isSite ? 'Why npm tests were skipped' : 'Why the project didn’t run'}</h3>
+        <p>{isSite
+          ? 'This is a static website with no npm build or test command.'
+          : npmBlocked
+            ? 'This project needs an install setup that GRAVEYARD doesn’t support yet. The build and tests depend on that install.'
+            : project.checks[0]?.reason ?? 'This submission used read-only inspection mode.'}</p>
+      </div>
+      {review && (
+        <div className="ws-substage">
+          <h3>Kiro’s explanation</h3>
+          <p>{review.status === 'ok' ? review.overview : review.reason}</p>
+          {review.nextChecks.length > 0 && (
+            <details className="ws-report-details">
+              <summary>What Kiro suggests checking next</summary>
+              <ul className="ws-findings">
+                {review.nextChecks.map((check, index) => <li key={index}>{check}</li>)}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+      <details className="ws-report-details">
+        <summary>Technical details</summary>
+        {model.inspection?.commit && <p className="ws-hint">Commit {model.inspection.commit}</p>}
+        <ul className="ws-findings">
+          {[...project.details, ...model.findings, ...model.notes].map((detail, index) => <li key={index}>{detail}</li>)}
+        </ul>
+        <dl className="ws-facts">
+          {project.checks.map((check) => (
+            <div key={check.label}><dt>{check.label}</dt><dd>{check.reason}</dd></div>
+          ))}
+        </dl>
+      </details>
+    </div>
+  )
+}
+
 export default function ResultPanel({ model, jobId }: { model: ResultModel; jobId: string }) {
   const [saveError, setSaveError] = useState('')
   const [saved, setSaved] = useState(false)
   const v = model.verification
+  if (model.projectSummary) return <InspectionReport model={model} />
 
   const onSave = () => {
     if (model.verifiedDiff === null) return
@@ -90,7 +153,9 @@ export default function ResultPanel({ model, jobId }: { model: ResultModel; jobI
           <h3>Source inspection <small>read-only, nothing run</small></h3>
           <dl className="ws-facts">
             <div><dt>Resolved commit</dt><dd>{model.inspection.commit ?? 'not recorded'}</dd></div>
-            <div><dt>Profile checked</dt><dd>{model.inspection.profile === 'npm-scripts' ? 'npm scripts (package.json scripts.build and scripts.test)' : 'root build.mjs'}</dd></div>
+            {model.siteClassification === null && (
+              <div><dt>Profile checked</dt><dd>{model.inspection.profile === 'npm-scripts' ? 'npm scripts (package.json scripts.build and scripts.test)' : 'root build.mjs'}</dd></div>
+            )}
             {model.inspection.rootChecksPassed !== null && (
               <div>
                 <dt>Root file checks</dt>
@@ -98,6 +163,28 @@ export default function ResultPanel({ model, jobId }: { model: ResultModel; jobI
               </div>
             )}
           </dl>
+        </div>
+      )}
+      {model.siteClassification && (
+        <div className="ws-substage">
+          <h3>Classification <small>read-only, nothing run</small></h3>
+          <p><b>{model.siteClassification.label}</b></p>
+          {model.siteClassification.scope && <p className="ws-hint"><b>Check scope:</b> {model.siteClassification.scope}</p>}
+          {model.siteClassification.recognized && model.siteClassification.problemCount !== null && (
+            <p>
+              {model.siteClassification.problemCount === 0
+                ? 'No missing local references were found within that scope.'
+                : `${model.siteClassification.problemCount} ${model.siteClassification.problemCount === 1 ? 'issue' : 'issues'} found within that scope.`}
+            </p>
+          )}
+          {model.siteClassification.problems.length > 0 && (
+            <ul className="ws-findings" aria-label="Static site findings">
+              {model.siteClassification.problems.map((p, i) => <li key={`${i}-${p}`}>{p}</li>)}
+            </ul>
+          )}
+          {!model.siteClassification.recognized && model.siteClassification.hints.length > 0 && (
+            <p className="ws-hint">The listing shows {model.siteClassification.hints.join(', ')}. The project may live in a subdirectory, which is not inspected.</p>
+          )}
         </div>
       )}
       {model.findings.length > 0 && (

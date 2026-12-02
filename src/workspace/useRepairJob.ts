@@ -320,7 +320,7 @@ export function useRepairJob() {
 
   const terminal = !!job && TERMINAL_STATUSES.includes(job.status)
   return {
-    hasJob: !!cred, jobId, job, events, stream, streamMessage, notice, submitError, busy, terminal,
+    credential: cred, hasJob: !!cred, jobId, job, events, stream, streamMessage, notice, submitError, busy, terminal,
     result, resultState, resultError, submit, cancel, forget, reconnect, reloadResult,
   }
 }

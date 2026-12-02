@@ -84,6 +84,8 @@ export interface ComposeDeps {
   repairPipeline?: (cloneRoot: string) => PipelineLike | null;
   /** Test seams for the GitHub flow (only used when config.github is set). */
   githubSeams?: Partial<Pick<GithubRunnerOptions, "makeGit" | "readRootFiles" | "readStaticSite" | "registry" | "makePipeline" | "npmScripts">>;
+  /** Optional operator-provisioned local evaluator, limited to an exact GitHub pin. */
+  githubPinnedEvaluator?: GithubRunnerOptions["pinnedEvaluator"];
   workerOptions?: Partial<Pick<WorkerOptions, "timers" | "now" | "leaseMs" | "heartbeatMs" | "abortGraceMs" | "cleanupTimeoutMs">>;
   maxBackoffMs?: number;
 }
@@ -271,11 +273,14 @@ export function composeWorker(config: WorkerConfig, deps: ComposeDeps = {}): Com
                   ...(a.allowDevDependencies === true ? { allowDevDependencies: true } : {}),
                 }),
             });
+      // Bound once so the method keeps its receiver. Present only when the operator opted in and agents exist.
+      const describeInspection = github.kiroInspect === true ? agents?.describeInspection?.bind(agents) : undefined;
       runner = new GithubJobRunner({
         fallback: fixtureRunner,
         fixtureUrls: new Set(Object.keys(config.catalog)),
         pins: new Map(Object.entries(github.pins)),
         allowUnpinned: github.allowUnpinned === true,
+        ...(github.runEligiblePublic === true ? { runEligiblePublic: true } : {}),
         runsRoot: github.runsRoot,
         gitImage: github.gitImage,
         makeGit,
@@ -289,6 +294,9 @@ export function composeWorker(config: WorkerConfig, deps: ComposeDeps = {}): Com
             new ControlledPipeline({ executor, fixturesRoot: runDir, stagingRoot: config.stagingRoot, cacheDir, driverPath })),
         cleanupExecution,
         ...(agents === undefined ? {} : { agents }),
+        // Opt-in LIVE Kiro review of unpinned inspections (GRAVEYARD_GITHUB_KIRO_INSPECT=1, needs agents).
+        ...(describeInspection === undefined ? {} : { describeInspection }),
+        ...(deps.githubPinnedEvaluator === undefined ? {} : { pinnedEvaluator: deps.githubPinnedEvaluator }),
         // Opt-in npm-scripts mode (see scriptsOptions above); absent unless explicitly enabled.
         ...(scriptsOptions === undefined ? {} : { npmScripts: scriptsOptions }),
       });

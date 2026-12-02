@@ -680,6 +680,7 @@ function makeRig(opts: {
   pipeline?: (req: PipelineRequest) => ControlledPipelineResult;
   pins?: Map<string, string>;
   allowUnpinned?: boolean;
+  runEligiblePublic?: boolean;
 } = {}): Rig {
   const runsRoot = join(tmp, "runs");
   mkdirSync(runsRoot, { recursive: true });
@@ -748,6 +749,7 @@ function makeRig(opts: {
     fixtureUrls: new Set(),
     pins: opts.pins ?? new Map([[REPO, COMMIT]]),
     ...(opts.allowUnpinned === undefined ? {} : { allowUnpinned: opts.allowUnpinned }),
+    ...(opts.runEligiblePublic === undefined ? {} : { runEligiblePublic: opts.runEligiblePublic }),
     runsRoot,
     gitImage: "alpine/git:2.47.2",
     makeGit,
@@ -880,7 +882,7 @@ describe("npm scripts mode in the GitHub runner", () => {
     assert.equal(rig.results[0]?.["runMode"], undefined);
   });
 
-  it("never exports or runs anything for unpinned intake, even when enabled", async () => {
+  it("uses read-only intake for unpinned repositories by default", async () => {
     const rig = makeRig({ pins: new Map(), allowUnpinned: true });
     const out = await rig.runner.run(rig.ctx);
     assert.deepEqual(out, { kind: "completed" });
@@ -888,6 +890,20 @@ describe("npm scripts mode in the GitHub runner", () => {
     assert.equal(rig.exported.length, 0);
     assert.equal(rig.registryRequests.length, 0);
     assert.equal(rig.pipelineBuilds.length, 0);
+  });
+
+  it("builds and tests an eligible unpinned submission without a configured pin", async () => {
+    const rig = makeRig({ pins: new Map(), allowUnpinned: true, runEligiblePublic: true });
+    assert.deepEqual(await rig.runner.run(rig.ctx), { kind: "completed" });
+    assert.equal(rig.gitRequests.length, 1);
+    assert.equal(rig.gitRequests[0]?.resolveHead, true);
+    assert.equal(rig.exported.length, 1);
+    assert.equal(rig.registryRequests.length, 1);
+    assert.equal(rig.pipelineRequests.length, 1);
+    assert.equal(rig.results[0]?.["verdict"], "verified");
+    assert.equal(rig.results[0]?.["sourceKind"], "github-unpinned-build");
+    assert.deepEqual(rig.results[0]?.["source"], { repoUrl: REPO, commit: COMMIT, resolvedFrom: "HEAD", pinned: false });
+    assert.equal(existsSync(rig.exported[0]!.runDir), false);
   });
 
   it("rejects a malformed npmScripts option", () => {

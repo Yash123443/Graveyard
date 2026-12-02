@@ -257,7 +257,10 @@ describe("readStaticSite", () => {
   it("is not a static site without a regular root index.html, and reads no blob", async () => {
     const entries: Entry[] = [{ path: "docs/index.html", text: "" }, { path: "readme.md" }];
     const g = fakeGit(entries);
-    assert.deepEqual(await readStaticSite(g.exec, info(entries.length)), { kind: "not-static-site" });
+    assert.deepEqual(await readStaticSite(g.exec, info(entries.length)), {
+      kind: "not-static-site",
+      subdirectories: [{ path: "docs/index.html", file: "index.html" }],
+    });
     assert.deepEqual(g.read, []);
   });
 

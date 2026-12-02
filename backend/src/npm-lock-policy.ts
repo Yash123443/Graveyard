@@ -78,10 +78,47 @@ const clip = (s: string, n = 120): string => (s.length > n ? `${s.slice(0, n)}â€
 /** Printable ASCII only, so a violation message cannot carry control characters from the input. */
 const safe = (s: string): string => clip(s.replace(/[^\x20-\x7e]/g, "?"));
 
+/** Repeated per-entry violations of one kind keep this many individual messages; the rest become one count line. */
+const PER_KIND_LISTED = 3;
+
 class Collector {
   readonly items: string[] = [];
+  private readonly kinds = new Map<string, { more: number; line: (more: number) => string }>();
+  private readonly kindCounts = new Map<string, number>();
+  private readonly kindMessages = new Set<string>();
   add(msg: string): void {
     if (this.items.length < MAX_VIOLATIONS) this.items.push(msg);
+  }
+  /**
+   * A violation that can repeat once per lock entry (platform filters, install-script flags, optional or
+   * peer flags). The first few are kept as before. Further ones are only counted, and `finish` appends one
+   * count line, so a long run of one kind cannot hide a different kind behind the violation cap.
+   */
+  addKind(kind: string, msg: string, line: (more: number) => string): void {
+    const n = (this.kindCounts.get(kind) ?? 0) + 1;
+    this.kindCounts.set(kind, n);
+    if (n <= PER_KIND_LISTED) {
+      this.items.push(msg);
+      this.kindMessages.add(msg);
+    } else {
+      this.kinds.set(kind, { more: n - PER_KIND_LISTED, line });
+    }
+  }
+  /** The bounded violation list: at most MAX_VIOLATIONS lines, count lines always kept. */
+  finish(): string[] {
+    const counts = [...this.kinds.values()].map((k) => k.line(k.more));
+    const out = [...this.items];
+    while (out.length + counts.length > MAX_VIOLATIONS && out.length > 0) {
+      let at = out.length - 1;
+      for (let i = out.length - 1; i >= 0; i -= 1) {
+        if (!this.kindMessages.has(out[i] as string)) {
+          at = i;
+          break;
+        }
+      }
+      out.splice(at, 1);
+    }
+    return [...out, ...counts];
   }
 }
 
@@ -162,11 +199,17 @@ function checkEntry(key: string, e: unknown, c: Collector, dev: boolean): void {
     return;
   }
   for (const f of FORBIDDEN_ENTRY_FIELDS) {
-    if (has(e, f)) c.add(`lock ${k}: field ${f} is not allowed`);
+    if (has(e, f)) c.addKind(`field ${f}`, `lock ${k}: field ${f} is not allowed`, (n) => `lock: field ${f} is not allowed in ${n} more entries`);
   }
   if (dev) {
     for (const f of ["optional", "peer", "devOptional"]) {
-      if (has(e, f)) c.add(`lock ${k}: ${f} is not allowed when dev dependencies are enabled`);
+      if (has(e, f)) {
+        c.addKind(
+          `flag ${f}`,
+          `lock ${k}: ${f} is not allowed when dev dependencies are enabled`,
+          (n) => `lock: ${f} is not allowed when dev dependencies are enabled in ${n} more entries`,
+        );
+      }
     }
   }
   const version = e["version"];
@@ -272,6 +315,6 @@ export function checkNpmFixture(packageJsonText: unknown, lockText: unknown, opt
     }
   }
 
-  if (c.items.length > 0) return { ok: false, violations: c.items };
+  if (c.items.length > 0) return { ok: false, violations: c.finish() };
   return { ok: true, packageCount, rootDependencyCount: rootDeps };
 }

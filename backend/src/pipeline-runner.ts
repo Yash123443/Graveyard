@@ -61,9 +61,10 @@ import {
   truncateUtf8,
   type Diagnosis,
   type EvidenceItem,
+  type InspectionReview,
   type PatchProposal,
 } from "./agent-contract.js";
-import type { AgentOutcome, AnalystRequest, FixerRequest } from "./kiro-agent.js";
+import type { AgentOutcome, AnalystRequest, FixerRequest, InspectionReviewRequest } from "./kiro-agent.js";
 import {
   readFixtureOriginals,
   verifyRepair,
@@ -129,6 +130,8 @@ export interface PipelineLike {
 export interface AgentsLike {
   analyze(req: AnalystRequest): Promise<AgentOutcome<Diagnosis>>;
   propose(req: FixerRequest): Promise<AgentOutcome<PatchProposal>>;
+  /** Optional advisory overview of an unpinned source inspection (github-runner.ts). Not used by pipeline-runner. */
+  describeInspection?(req: InspectionReviewRequest): Promise<AgentOutcome<InspectionReview>>;
 }
 
 export interface PipelineJobRunnerOptions {

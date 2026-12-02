@@ -1,5 +1,26 @@
 # Local browser demo (Windows)
 
+## Run TRACEWISE
+
+Use PowerShell 7 with Docker Desktop running. From the repository root:
+
+```powershell
+.\scripts\prepare-tracewise-image.ps1
+.\scripts\start-demo.ps1 -Tracewise -Port 3018 -InspectPublic
+```
+
+Open the printed workspace URL and submit `https://github.com/Yash123443/TRACEWISE`. Image preparation installs the locked root and `Frontend` dependencies with lifecycle hooks disabled. The workspace runs the build and original tests in disposable containers without networking. The image is tied to the approved commit `76a170d2415cc2bab41874d2781a5b237266d7eb`.
+
+## Build compatible public npm repositories
+
+```powershell
+.\scripts\start-demo.ps1 -RunEligiblePublic -Port 3019
+```
+
+Submit a public GitHub URL in the workspace. GRAVEYARD resolves the commit and runs the offline build and tests when the repository fits the existing npm profile. A compatible project needs a root npm v3 lockfile, supported dependencies and build and test scripts. Projects outside that profile receive inspection findings. Automatic public builds do not call the repair agents.
+
+## Run the repair demo
+
 From the repository root:
 
 ```powershell

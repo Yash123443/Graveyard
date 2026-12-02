@@ -42,6 +42,7 @@
 
 import { createHash } from "node:crypto";
 import { sanitize } from "./acquisition-policy.js";
+import { summarizePolicyViolations } from "./dependency-diagnostics.js";
 import { checkNpmFixture, type NpmDependencyPolicy } from "./npm-lock-policy.js";
 import { checkOperatorFixture } from "./npm-operator-fixture.js";
 
@@ -277,7 +278,7 @@ export function planNpmScripts(
   if (!original.ok) {
     return {
       ok: false,
-      findings: original.violations.slice(0, MAX_POLICY_FINDINGS).map((v) => ({ code: "dependency-policy-rejected" as const, detail: sanitize(v, 200) })),
+      findings: summarizePolicyViolations(original.violations, MAX_POLICY_FINDINGS).map((v) => ({ code: "dependency-policy-rejected" as const, detail: sanitize(v, 200) })),
     };
   }
 
@@ -287,7 +288,7 @@ export function planNpmScripts(
   if (!strict.ok) {
     return {
       ok: false,
-      findings: strict.violations.slice(0, MAX_POLICY_FINDINGS).map((v) => ({ code: "dependency-policy-rejected" as const, detail: sanitize(v, 200) })),
+      findings: summarizePolicyViolations(strict.violations, MAX_POLICY_FINDINGS).map((v) => ({ code: "dependency-policy-rejected" as const, detail: sanitize(v, 200) })),
     };
   }
   if (!opts.dependencyAcquisition) {

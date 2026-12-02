@@ -593,9 +593,35 @@ export function auditStaticSite(
 // ---------------------------------------------------------------------------
 
 export type StaticSiteRead =
-  /** No regular root index.html: the repository is not in this profile and the normal dispatch continues. */
-  | { kind: "not-static-site" }
+  /**
+   * No regular root index.html: the repository is not in this profile and the normal dispatch continues.
+   * `subdirectories` is present only when the same bounded listing shows a package.json or index.html
+   * one or two directories below the root (never under node_modules); it is evidence for a hint only.
+   */
+  | { kind: "not-static-site"; subdirectories?: SubdirectoryHint[] }
   | { kind: "audited"; audit: StaticSiteAudit };
+
+export interface SubdirectoryHint {
+  path: string;
+  file: "package.json" | "index.html";
+}
+
+const SUBDIR_MANIFEST_RE = /^([^/]+(?:\/[^/]+)?)\/(package\.json|index\.html)$/;
+const MAX_SUBDIR_HINTS = 5;
+
+/** Pure: manifest-like files at depth one or two in the listing. Bounded, sorted, never traverses beyond the listing. */
+export function findSubdirectoryHints(tree: SiteTree): SubdirectoryHint[] {
+  const out: SubdirectoryHint[] = [];
+  for (const p of [...tree.files.keys()].sort(cmp)) {
+    const m = SUBDIR_MANIFEST_RE.exec(p);
+    if (m === null) continue;
+    const dir = m[1] as string;
+    if (dir.split("/").some((s) => s === "node_modules" || s.startsWith("."))) continue;
+    out.push({ path: sanitize(p, 120), file: m[2] as SubdirectoryHint["file"] });
+    if (out.length >= MAX_SUBDIR_HINTS) break;
+  }
+  return out;
+}
 
 const HTML_RE = /\.html?$/i;
 const CSS_RE = /\.css$/i;
@@ -636,7 +662,10 @@ export async function readStaticSite(
   if (listing.truncated) throw new Error("tree listing is larger than expected");
   const tree = parseSiteTree(listing.stdout);
   if (tree.files.size !== info.manifest.files) throw new Error("the tree listing disagrees with the acquisition manifest");
-  if (!tree.files.has("index.html")) return { kind: "not-static-site" };
+  if (!tree.files.has("index.html")) {
+    const subdirectories = findSubdirectoryHints(tree);
+    return subdirectories.length === 0 ? { kind: "not-static-site" } : { kind: "not-static-site", subdirectories };
+  }
 
   const L = STATIC_SITE_LIMITS;
   const html = [...tree.files.keys()].filter((p) => HTML_RE.test(p)).sort(cmp);
@@ -679,6 +708,44 @@ export async function readStaticSite(
 // ---------------------------------------------------------------------------
 // Result payload
 // ---------------------------------------------------------------------------
+
+/**
+ * The part of a "source-inspected" result that reports the static-site check of an UNPINNED inspection.
+ * Data only: nothing ran. `classification.kind` is "static-site" only when a regular root index.html
+ * exists (the audit then is partial, see the scope finding); otherwise "not-recognized" and the wording
+ * says only the repository root was checked, with a subdirectory hint only when the listing showed one.
+ */
+export function inspectedStaticSiteSection(read: StaticSiteRead): { fields: Record<string, unknown>; note: string } {
+  if (read.kind === "audited") {
+    const listed = read.audit.findings.filter((f) => f.code !== "static-site-scope");
+    return {
+      fields: {
+        classification: { kind: "static-site", entry: "index.html", scope: "partial-reference-audit" },
+        staticSite: {
+          findings: read.audit.findings.slice(0, 6).map((f) => ({ code: f.code, detail: f.detail })),
+          problemCount: listed.length + read.audit.facts.findingsOmitted,
+          readComplete: read.audit.facts.readComplete,
+        },
+      },
+      note:
+        "The repository root has no package.json and a regular index.html, so it was classified as a static site. Only local page and asset references in capped HTML and CSS files were checked. This is a partial diagnostic, not a build, a repair or a statement that the site works.",
+    };
+  }
+  const hints = read.subdirectories ?? [];
+  return {
+    fields: {
+      classification: {
+        kind: "not-recognized",
+        scope: "repository-root-only",
+        ...(hints.length === 0 ? {} : { subdirectoryHints: hints }),
+      },
+    },
+    note:
+      hints.length === 0
+        ? "Only the repository root was checked: it has no package.json and no index.html, so no project type was recognized."
+        : `Only the repository root was checked: it has no package.json and no index.html, so no project type was recognized. The listing shows ${hints.map((h) => h.path).join(", ")}, so the project may live in a subdirectory, which this worker does not inspect.`,
+  };
+}
 
 /** The stored result of a static-site audit. Diagnostics only: no repair, nothing executed, no pass claim. */
 export function staticSiteResultPayload(repoUrl: string, commit: string, audit: StaticSiteAudit): Record<string, unknown> {

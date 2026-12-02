@@ -33,6 +33,12 @@
   worker's existing read-only unpinned intake (GRAVEYARD_GITHUB_ALLOW_UNPINNED=1): HEAD is resolved to a commit SHA and
   the root files are checked as data. Nothing from them is installed, built or run, and no model is called. The pinned
   URL is unchanged and can still be repaired. Without this switch the demo accepts only the pinned URL.
+
+.PARAMETER Tracewise
+  Runs the approved TRACEWISE commit from the local image created by prepare-tracewise-image.ps1.
+
+.PARAMETER RunEligiblePublic
+  Accepts public GitHub URLs. Runs the existing offline npm pipeline for compatible projects.
 #>
 [CmdletBinding()]
 param(
@@ -45,7 +51,11 @@ param(
 
   [switch]$Check,
 
-  [switch]$InspectPublic
+  [switch]$InspectPublic,
+
+  [switch]$Tracewise,
+
+  [switch]$RunEligiblePublic
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,11 +87,15 @@ function ConvertTo-CanonicalGithubUrl([string]$Raw) {
 # Chooses the one pin. Defaults to the verified fixture. -RepositoryUrl and -Commit must come together.
 $hasUrl = $PSBoundParameters.ContainsKey('RepositoryUrl')
 $hasCommit = $PSBoundParameters.ContainsKey('Commit')
+if ($Tracewise -and ($hasUrl -or $hasCommit)) { throw 'Use -Tracewise without -RepositoryUrl or -Commit.' }
 if ($hasUrl -ne $hasCommit) {
   Write-Host 'Pass -RepositoryUrl and -Commit together, or neither (neither uses the default fixture).' -ForegroundColor Red
   exit 1
 }
-if ($hasUrl) {
+if ($Tracewise) {
+  $TargetUrl = 'https://github.com/Yash123443/TRACEWISE'
+  $TargetCommit = '76a170d2415cc2bab41874d2781a5b237266d7eb'
+} elseif ($hasUrl) {
   $TargetUrl = ConvertTo-CanonicalGithubUrl $RepositoryUrl
   if ($null -eq $TargetUrl) {
     Write-Host '-RepositoryUrl must be a public GitHub URL of the form https://github.com/<owner>/<repo> (a trailing .git is accepted; no other path, query, port, credentials or whitespace).' -ForegroundColor Red
@@ -182,6 +196,15 @@ function Test-DemoPreflight {
 }
 
 $problems = Test-DemoPreflight
+$tracewiseImage = $null
+if ($Tracewise -and $problems.Count -eq 0) {
+  $tracewiseSeed = Invoke-Native 'docker' @('image', 'inspect', '--format', '{{.Id}}', 'graveyard-tracewise-seed:76a170d')
+  if ($tracewiseSeed.Code -ne 0 -or $tracewiseSeed.Out -cnotmatch '^sha256:[0-9a-f]{64}$') {
+    $problems.Add('TRACEWISE seed image missing. Run .\scripts\prepare-tracewise-image.ps1 first.')
+  } else {
+    $tracewiseImage = $tracewiseSeed.Out
+  }
+}
 if ($problems.Count -gt 0) {
   Write-Host 'Demo preflight FAILED:' -ForegroundColor Red
   foreach ($p in $problems) { Write-Host "  - $p" -ForegroundColor Red }
@@ -195,7 +218,8 @@ if ($Check) {
 
 $vars = 'GRAVEYARD_MANUAL_GITHUB_E2E', 'GRAVEYARD_GITHUB_E2E_NPM_REPAIR', 'GRAVEYARD_GITHUB_E2E_SUPPORTED_URL',
         'GRAVEYARD_GITHUB_E2E_SUPPORTED_COMMIT', 'GRAVEYARD_GITHUB_E2E_STATIC', 'GRAVEYARD_BROWSER_DEMO', 'GRAVEYARD_DEMO_PORT',
-        'GRAVEYARD_DEMO_INSPECT_PUBLIC'
+        'GRAVEYARD_DEMO_INSPECT_PUBLIC', 'GRAVEYARD_DEMO_TRACEWISE_IMAGE',
+        'GRAVEYARD_DEMO_RUN_ELIGIBLE_PUBLIC', 'GRAVEYARD_GITHUB_NPM_DEV_DEPENDENCIES'
 $saved = @{}
 foreach ($v in $vars) { $saved[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
 
@@ -214,15 +238,28 @@ try {
   $env:GRAVEYARD_GITHUB_E2E_SUPPORTED_COMMIT = $TargetCommit
   $env:GRAVEYARD_BROWSER_DEMO                = '1'
   $env:GRAVEYARD_DEMO_PORT                   = [string]$Port
+  [Environment]::SetEnvironmentVariable('GRAVEYARD_DEMO_TRACEWISE_IMAGE', $tracewiseImage, 'Process')
   Remove-Item Env:GRAVEYARD_GITHUB_E2E_STATIC -ErrorAction SilentlyContinue
-  if ($InspectPublic) {
+  if ($RunEligiblePublic) {
+    $env:GRAVEYARD_DEMO_RUN_ELIGIBLE_PUBLIC = '1'
+    $env:GRAVEYARD_GITHUB_NPM_DEV_DEPENDENCIES = '1'
+  } else {
+    Remove-Item Env:GRAVEYARD_DEMO_RUN_ELIGIBLE_PUBLIC -ErrorAction SilentlyContinue
+  }
+  if ($RunEligiblePublic -or $InspectPublic) {
     $env:GRAVEYARD_DEMO_INSPECT_PUBLIC = '1'
-    Write-Host 'Public inspection is on: any other public https://github.com/<owner>/<repo> URL is inspected read-only at its current HEAD (resolved commit and root-file findings). Nothing from it is installed, built or run and none of its source is sent to Kiro. Only the pinned URL can be repaired.' -ForegroundColor Yellow
+    if ($RunEligiblePublic) {
+      Write-Host 'Compatible public npm repositories will build and test offline at their resolved commit. Other public repositories receive an inspection report.'
+    } else {
+      Write-Host 'Public inspection is on: other public GitHub repositories receive a read-only report.' -ForegroundColor Yellow
+    }
   } else {
     Remove-Item Env:GRAVEYARD_DEMO_INSPECT_PUBLIC -ErrorAction SilentlyContinue
   }
 
-  if (-not $IsDefaultFixture) {
+  if ($Tracewise) {
+    Write-Host 'TRACEWISE will build and run its existing tests offline using the prepared local image.'
+  } elseif (-not $IsDefaultFixture) {
     Write-Host 'Rehearsal with an operator-chosen repository. Submitting a job sends its bounded build-entry source to live Kiro. Support is not verified for it; if it is outside the narrow supported class it ends as unsupported-repository or repository-failing without a verified repair.' -ForegroundColor Yellow
   }
   Write-Host "Starting demo for $TargetUrl @ $TargetCommit. Setup takes a while; the URL is printed when ready. Ctrl+C to stop."

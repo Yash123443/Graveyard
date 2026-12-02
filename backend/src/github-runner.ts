@@ -53,7 +53,14 @@
  * and the root package.json declares `scripts`, the same pure planNpmScripts policy a pinned run uses
  * decides the findings (result `analysis.profile: "npm-scripts"` and `analysis.rootChecks`). A pass is
  * preliminary (two root files only; snapshot limits, install, build and tests unchecked), never a
- * build result. Still no snapshot, registry, sandbox or agent.
+ * build result. Still no snapshot, registry, sandbox or agent. When `readStaticSite` is configured and the
+ * root has no package.json, the same read-only static-site check runs in the same acquisition callback and
+ * its typed result adds a `classification` (and `staticSite` findings) to the source-inspected result.
+ * Every such result also carries a deterministic `projectSummary` (inspection-review.ts) with a reason for each skipped
+ * install, build and test check. Only when `describeInspection` is injected (opt-in GRAVEYARD_GITHUB_KIRO_INSPECT=1; written
+ * without a shell, NOT compiled or run) is one advisory Kiro call made after the acquisition container is proven removed,
+ * with bounded structured facts and never a raw repository file; a real `diagnosing` stage is reported meanwhile, the answer
+ * is stored as `kiroReview` (model-authored, advisory), and any failure is stored as a fallback without failing the job.
  *
  * npm-scripts mode (opt-in, `npmScripts`; written without a shell, NOT compiled or run). Only for a
  * PINNED repository whose package.json declares `scripts`, and only when configured. If it fits the
@@ -97,7 +104,10 @@ import { declaresScripts, planNpmScripts, NPM_SCRIPTS_RUN_MODE, type ScriptsFind
 import { parseBuildEntryScript, parseRepairTestScript } from "./build-entry.js";
 import { applyRepairStep, deriveRepairExecutionId, runNpmScriptsRepairStep } from "./npm-scripts-repair.js";
 import type { SnapshotOutcome } from "./npm-scripts-snapshot.js";
-import { staticSiteResultPayload, type StaticSiteAudit, type StaticSiteRead } from "./static-site-audit.js";
+import { inspectedStaticSiteSection, staticSiteResultPayload, type StaticSiteAudit, type StaticSiteRead } from "./static-site-audit.js";
+import type { InspectionReview } from "./agent-contract.js";
+import type { AgentOutcome, InspectionReviewRequest } from "./kiro-agent.js";
+import { buildInspectionEvidence, buildInspectionFacts, buildProjectSummary } from "./inspection-review.js";
 
 const EVIDENCE_TEXT_BYTES = 3500;
 
@@ -161,6 +171,15 @@ export interface GithubRunnerOptions {
    */
   allowUnpinned?: boolean;
   /**
+   * Opt-in automatic build and test of an ELIGIBLE unpinned repository. Effective only when
+   * `allowUnpinned` is true, `npmScripts` is configured and `registry` is non-null; otherwise the
+   * default source inspection is unchanged. An eligible HEAD (valid resolved SHA, planNpmScripts ok,
+   * bounded snapshot exported, acquisition cleanup proven) runs `npm run build` and `npm run test`
+   * through the same npm-scripts seam, labelled sourceKind "github-unpinned-build" with the exact
+   * resolved SHA. No model patch or diagnosis call is made for such a job. Default false.
+   */
+  runEligiblePublic?: boolean;
+  /**
    * Opt-in npm-scripts mode for PINNED repositories only (never for unpinned intake, never for
    * fixtures). Absent: off, behaviour unchanged. Requires `registry` to be non-null to do anything.
    */
@@ -186,6 +205,16 @@ export interface GithubRunnerOptions {
   /** Proves the pipeline sandbox container of an execution is absent. */
   cleanupExecution: (executionId: string) => Promise<CleanupProof>;
   agents?: AgentsLike;
+  /**
+   * Opt-in LIVE Kiro review of an UNPINNED source inspection (never used for pinned jobs or fixtures).
+   * Called once per inspected repository after the acquisition container is proven removed, with
+   * bounded structured facts only (inspection-review.ts), never a raw repository file. Absent: no
+   * review and no change to the stored result beyond the deterministic projectSummary. The result of
+   * a failed or empty call is recorded as a fallback; it never fails the job.
+   */
+  describeInspection?: (req: InspectionReviewRequest) => Promise<AgentOutcome<InspectionReview>>;
+  /** Optional local evaluator for one exact operator-approved URL and commit. */
+  pinnedEvaluator?: { repoUrl: string; commit: string; runner: JobRunner };
 }
 
 const infra = (reason: string): RunOutcome => ({ kind: "infrastructure-unavailable", reason });
@@ -272,6 +301,26 @@ export function npmScriptsRootChecks(plan: ScriptsPlan): NpmScriptsRootChecks {
   };
 }
 
+/** Per-job state of an automatic unpinned build: its run directory and whether repository scripts were reached. */
+interface UnpinnedRunState {
+  runDir: string;
+  registryId: string;
+}
+
+/** Labels an npm-scripts payload as an unpinned automatic build at the exact resolved SHA. */
+function relabelUnpinnedBuild(payload: Record<string, unknown>, repoUrl: string, commit: string): Record<string, unknown> {
+  const notes = Array.isArray(payload["notes"]) ? (payload["notes"] as unknown[]).slice() : [];
+  const first = "The source is a public GitHub repository fetched at its HEAD, resolved to the exact commit above. It was not operator-pinned; no model was called for this job.";
+  if (payload["executed"] === true && notes.length > 0) notes[0] = first;
+  else notes.unshift(first);
+  return {
+    ...payload,
+    sourceKind: "github-unpinned-build",
+    source: { repoUrl, commit, resolvedFrom: "HEAD", pinned: false },
+    notes,
+  };
+}
+
 export class GithubJobRunner implements JobRunner {
   private readonly o: GithubRunnerOptions;
 
@@ -288,6 +337,8 @@ export class GithubJobRunner implements JobRunner {
       typeof opts.runsRoot !== "string" ||
       typeof opts.gitImage !== "string" ||
       (opts.allowUnpinned !== undefined && typeof opts.allowUnpinned !== "boolean") ||
+      (opts.runEligiblePublic !== undefined && typeof opts.runEligiblePublic !== "boolean") ||
+      (opts.describeInspection !== undefined && typeof opts.describeInspection !== "function") ||
       (opts.npmScripts !== undefined &&
         (typeof opts.npmScripts.exportSnapshot !== "function" || typeof opts.npmScripts.makePipeline !== "function"))
     ) {
@@ -309,6 +360,10 @@ export class GithubJobRunner implements JobRunner {
     const report = ctx.report;
     if (report === undefined) return infra(NO_REPORTER_REASON);
     if (ctx.signal.aborted) return ABORTED;
+    const pilot = this.o.pinnedEvaluator;
+    if (pilot !== undefined && pilot.repoUrl === ctx.repoUrl && pilot.commit === commit) {
+      return pilot.runner.run(ctx);
+    }
     const registryId = deriveRegistryExecutionId(ctx.executionId);
     if (registryId === null) return infra("The execution id has an unexpected form; nothing was fetched.");
 
@@ -396,7 +451,7 @@ export class GithubJobRunner implements JobRunner {
       return this.finishStaticSite(report, ctx.repoUrl, commit, box.site.audit);
     }
     if (scripts !== undefined && declaresScripts(files.packageJson)) {
-      return this.runNpmScripts(ctx, report, commit, runDir, registryId, files, box.snapshot, scripts);
+      return this.runNpmScripts(ctx, report, commit, runDir, registryId, files, box.snapshot, scripts, null);
     }
     const analysis = analyzeRootFiles(files, { dependencyAcquisition: this.o.registry !== null });
     if (!analysis.supported) return this.finishUnsupported(report, ctx.repoUrl, commit, analysis);
@@ -505,20 +560,25 @@ export class GithubJobRunner implements JobRunner {
     files: RootFiles,
     snapshot: SnapshotOutcome | null,
     scripts: NpmScriptsOptions,
+    unpinned: UnpinnedRunState | null,
   ): Promise<RunOutcome> {
     const plan = planNpmScripts(files, {
       dependencyAcquisition: this.o.registry !== null,
       allowDevDependencies: scripts.allowDevDependencies === true,
     });
-    if (!plan.ok) return this.finishScriptsUnsupported(report, ctx.repoUrl, commit, plan.findings);
+    if (!plan.ok) return this.finishScriptsUnsupported(report, ctx.repoUrl, commit, plan.findings, unpinned !== null);
     const registry = this.o.registry;
     const packageLock = files.packageLock;
     if (registry === null || packageLock === null) return infra("The npm-scripts check and the inputs disagree; nothing was run.");
     if (snapshot === null) return infra("The source snapshot was not exported although the profile check passed; nothing was run.");
     if (snapshot.kind === "refused") {
-      return this.finishScriptsUnsupported(report, ctx.repoUrl, commit, [
-        { code: "source-snapshot-refused", detail: sanitize(snapshot.reason, 200) },
-      ]);
+      return this.finishScriptsUnsupported(
+        report,
+        ctx.repoUrl,
+        commit,
+        [{ code: "source-snapshot-refused", detail: sanitize(snapshot.reason, 200) }],
+        unpinned !== null,
+      );
     }
     if (ctx.signal.aborted) return ABORTED;
 
@@ -581,6 +641,8 @@ export class GithubJobRunner implements JobRunner {
     let payload = judged.payload;
     // Opt-in verified repair: only with the explicit agent setup AND a baseline that failed at the build
     // stage of a simple `node FILE` build script (npm-scripts-repair.ts). Agents off: nothing changes.
+    // An unpinned automatic run never uses an agent: no source, patch or diagnosis call to any model.
+    if (unpinned !== null) return report.result(relabelUnpinnedBuild(payload, ctx.repoUrl, commit)) ? { kind: "completed" } : ABORTED;
     const agents = this.o.agents;
     if (agents !== undefined && payload["verdict"] === "repository-failing") {
       const step = await runNpmScriptsRepairStep({
@@ -621,35 +683,86 @@ export class GithubJobRunner implements JobRunner {
     return report.result(staticSiteResultPayload(repoUrl, commit, audit)) ? { kind: "completed" } : ABORTED;
   }
 
-  private finishScriptsUnsupported(report: JobProgress, repoUrl: string, commit: string, findings: readonly ScriptsFinding[]): RunOutcome {
-    return report.result(scriptsUnsupportedPayload(repoUrl, commit, findings)) ? { kind: "completed" } : ABORTED;
+  private finishScriptsUnsupported(
+    report: JobProgress,
+    repoUrl: string,
+    commit: string,
+    findings: readonly ScriptsFinding[],
+    unpinned = false,
+  ): RunOutcome {
+    const payload = scriptsUnsupportedPayload(repoUrl, commit, findings);
+    return report.result(unpinned ? relabelUnpinnedBuild(payload, repoUrl, commit) : payload) ? { kind: "completed" } : ABORTED;
   }
 
   /**
-   * Unpinned intake (opt-in, allowUnpinned). Source inspection only: resolve HEAD to an immutable
-   * SHA in the guarded git container, check the tree policy, read four root files as raw blobs,
-   * analyse the manifest as data, and complete with verdict "source-inspected". No run directory,
-   * no registry acquisition, no sandbox, no repository script, and no agent (so no source reaches
-   * Kiro). Execution requires the operator to pin the reported SHA.
+   * Resolve the public HEAD and inspect the root files. With automatic builds enabled, use a
+   * disposable run directory for the supported npm profile's snapshot and offline execution.
    */
   private async runUnpinned(ctx: RunContext): Promise<RunOutcome> {
     const report = ctx.report;
     if (report === undefined) return infra(NO_REPORTER_REASON);
     if (ctx.signal.aborted) return ABORTED;
-    try {
-      return await this.inspectUnpinned(ctx, report);
-    } catch {
-      return infra("The unpinned source inspection raised an unexpected error; no result was produced.");
+    // Automatic build and test of eligible repositories needs every opt-in and a per-job run directory.
+    let run: UnpinnedRunState | null = null;
+    const registryId = deriveRegistryExecutionId(ctx.executionId);
+    if (
+      this.o.runEligiblePublic === true &&
+      this.o.npmScripts !== undefined &&
+      this.o.registry !== null &&
+      registryId !== null
+    ) {
+      try {
+        run = { runDir: createRunDir(this.o.runsRoot), registryId };
+      } catch {
+        return infra("The public build run directory is unavailable. Nothing was executed.");
+      }
     }
+    let outcome: RunOutcome;
+    try {
+      outcome = await this.inspectUnpinned(ctx, report, run);
+    } catch {
+      outcome = infra("The unpinned source inspection raised an unexpected error; no result was produced.");
+    }
+    if (run !== null) {
+      let removed = false;
+      try {
+        removed = removeRunDir(this.o.runsRoot, run.runDir).removed;
+      } catch {
+        removed = false;
+      }
+      if (!removed) return infra("The public build run directory could not be removed.");
+    }
+    return outcome;
   }
 
-  private async inspectUnpinned(ctx: RunContext, report: JobProgress): Promise<RunOutcome> {
+  private async inspectUnpinned(ctx: RunContext, report: JobProgress, run: UnpinnedRunState | null): Promise<RunOutcome> {
     if (!report.stage("cloning", "resolving the repository HEAD to an immutable commit through the controlled github.com proxy")) {
       return ABORTED;
     }
-    const box: { files: RootFiles | null } = { files: null };
+    const box: { files: RootFiles | null; site: StaticSiteRead | null; snapshot: SnapshotOutcome | null; snapshotCommit: string | null } = {
+      files: null,
+      site: null,
+      snapshot: null,
+      snapshotCommit: null,
+    };
     const git = this.o.makeGit(async (info) => {
-      box.files = await this.o.readRootFiles(info);
+      const read = await this.o.readRootFiles(info);
+      box.files = read;
+      // Automatic run only: export the bounded snapshot of THIS resolved commit when the same pure plan
+      // passes, through the same npm-scripts seam a pinned run uses. Nothing is exported otherwise.
+      const seam = this.o.npmScripts;
+      if (run !== null && seam !== undefined && GIT_SHA_RE.test(info.commit) && declaresScripts(read.packageJson)) {
+        const plan = planNpmScripts(read, { dependencyAcquisition: true, allowDevDependencies: seam.allowDevDependencies === true });
+        if (plan.ok && read.packageJson !== null && read.packageLock !== null) {
+          box.snapshot = await seam.exportSnapshot(info, run.runDir, { packageJson: read.packageJson, packageLock: read.packageLock });
+          box.snapshotCommit = info.commit;
+        }
+      }
+      // Same rule as a pinned run: only when package.json is absent (an unusable one is not "none"), and
+      // inside this container while it exists. The result is consumed as typed data after cleanup validation.
+      if (this.o.readStaticSite !== undefined && read.packageJson === null && !read.unusable.includes("package.json")) {
+        box.site = await this.o.readStaticSite(info);
+      }
     });
     const acq = await git.acquire({
       executionId: ctx.executionId,
@@ -677,7 +790,7 @@ export class GithubJobRunner implements JobRunner {
         findings: [{ code: "source-policy-rejected", detail: sanitize(acq.reason, 200) }],
         facts: emptyFacts(),
       };
-      return this.finishInspected(report, ctx.repoUrl, known, null, analysis);
+      return await this.finishInspected(report, ctx.repoUrl, known, null, analysis, undefined, null, { files: null, signal: ctx.signal });
     }
     if (acq.kind !== "acquired") return infra(`The repository HEAD was not acquired (${describeAcquisition(acq)}).`);
     if (acq.cleanup === null) return infra("The acquisition reported no cleanup proof; nothing was used.");
@@ -690,13 +803,21 @@ export class GithubJobRunner implements JobRunner {
     if (!report.stage("analyzing", "reading the repository root files as data; nothing is built or run")) return ABORTED;
     const dependencyAcquisition = this.o.registry !== null;
     const analysis = analyzeRootFiles(files, { dependencyAcquisition });
-    // With npm-scripts mode configured, a manifest that declares `scripts` is judged by the same
-    // pure profile policy a pinned run would use. Still data only: no snapshot, install or run.
+    // Use the same profile for both the compatibility report and automatic runs.
     if (this.o.npmScripts !== undefined && declaresScripts(files.packageJson)) {
       const plan = planNpmScripts(files, {
         dependencyAcquisition,
         allowDevDependencies: this.o.npmScripts.allowDevDependencies === true,
       });
+      if (
+        run !== null &&
+        plan.ok &&
+        box.snapshot !== null &&
+        box.snapshotCommit === acq.commit &&
+        !ctx.signal.aborted
+      ) {
+        return this.runNpmScripts(ctx, report, acq.commit, run.runDir, run.registryId, files, box.snapshot, this.o.npmScripts, run);
+      }
       return this.finishInspected(
         report,
         ctx.repoUrl,
@@ -704,19 +825,62 @@ export class GithubJobRunner implements JobRunner {
         acq.manifest,
         { supported: plan.ok, findings: plan.ok ? [] : plan.findings, facts: analysis.facts },
         npmScriptsRootChecks(plan),
+        null,
+        { files, signal: ctx.signal },
       );
     }
-    return this.finishInspected(report, ctx.repoUrl, acq.commit, acq.manifest, analysis);
+    return this.finishInspected(report, ctx.repoUrl, acq.commit, acq.manifest, analysis, undefined, box.site, { files, signal: ctx.signal });
   }
 
-  private finishInspected(
+  private async finishInspected(
     report: JobProgress,
     repoUrl: string,
     commit: string | null,
     manifest: TreeManifest | null,
     analysis: InspectedAnalysis,
-    scriptsProfile?: NpmScriptsRootChecks,
-  ): RunOutcome {
+    scriptsProfile: NpmScriptsRootChecks | undefined,
+    site: StaticSiteRead | null,
+    review: { files: RootFiles | null; signal: AbortSignal },
+  ): Promise<RunOutcome> {
+    const siteSection = site === null || manifest === null ? null : inspectedStaticSiteSection(site);
+    // Deterministic, measured summary. Always present, whether or not a Kiro review is configured.
+    const facts = buildInspectionFacts({
+      files: review.files,
+      manifest,
+      analysis,
+      ...(scriptsProfile === undefined ? {} : { scriptsPassed: scriptsProfile.passed }),
+      site,
+    });
+    const projectSummary = buildProjectSummary(facts, commit);
+
+    // Optional live Kiro review. The acquisition container is already proven removed here. Only the
+    // bounded structured facts go out. Any failure is a recorded fallback, never a failed job.
+    const describe = this.o.describeInspection;
+    let kiroReview: Record<string, unknown> | null = null;
+    if (describe !== undefined && manifest !== null && review.files !== null) {
+      if (!report.stage("diagnosing", "Kiro reviews the structured inspection facts; nothing is run and no repository file is sent")) return ABORTED;
+      let outcome: AgentOutcome<InspectionReview>;
+      try {
+        outcome = await describe({ evidence: buildInspectionEvidence(facts), signal: review.signal });
+      } catch {
+        outcome = { status: "unavailable", role: "inspector", code: "agent-error", detail: "the review call raised an error" };
+      }
+      if (review.signal.aborted || outcome.status === "aborted") return ABORTED;
+      kiroReview =
+        outcome.status === "ok"
+          ? { status: "ok", modelAuthored: true, advisory: true, overview: outcome.value.overview, nextChecks: outcome.value.nextChecks }
+          : {
+              status: outcome.status,
+              modelAuthored: false,
+              advisory: true,
+              code: sanitize(outcome.code, 40),
+              detail: outcome.code === "schema-violation" ? sanitize(outcome.detail, 120) : undefined,
+              reason:
+                "Kiro's advisory overview is not available for this inspection (" +
+                `${outcome.status === "no-result" ? "it reported no supported overview" : outcome.status === "timed-out" ? "it did not answer in time" : outcome.status === "rejected" ? "its answer failed validation and was discarded" : "it could not be run"}` +
+                "). The measured summary and per-check reasons above are complete without it.",
+            };
+    }
     const payload: Record<string, unknown> = {
       verdict: "source-inspected",
       sourceKind: "github-unpinned-head",
@@ -727,11 +891,12 @@ export class GithubJobRunner implements JobRunner {
           : { files: manifest.files, totalBytes: manifest.totalBytes, submodulesSkipped: manifest.submodulesSkipped },
       analysis: {
         pinnedFlowCompatible: analysis.supported,
-        findings: analysis.findings.map((f) => ({ code: f.code, detail: f.detail })),
+        findings: site?.kind === "audited" ? [] : analysis.findings.map((f) => ({ code: f.code, detail: f.detail })),
         facts: analysis.facts,
         ...(scriptsProfile === undefined ? {} : { profile: NPM_SCRIPTS_RUN_MODE, rootChecks: scriptsProfile }),
       },
       executed: false,
+      projectSummary,
       requiresOperatorPin: manifest !== null,
       // A pin does not bypass a source-policy block, so no pin is offered when the inspection was rejected.
       operatorPin: commit === null || manifest === null ? null : { repoUrl, commit },
@@ -740,11 +905,15 @@ export class GithubJobRunner implements JobRunner {
           ? commit === null
             ? "The repository HEAD was fetched in a disposable container but source policy rejected it before an immutable commit was recorded. The root files were not read. Nothing was built, installed or run."
             : "The repository HEAD was resolved to the immutable commit above, but source policy stopped the inspection before any root files were read. Pinning this commit would not bypass the source-policy block. Nothing was built, installed or run."
-          : "The repository HEAD was resolved to the immutable commit above and fetched in a disposable container. Only the tree policy was checked and four root files were read as data. Nothing was built, installed or run.",
-        "No dependencies were fetched and no source was sent to any model. The findings describe whether the root manifest fits this worker's narrow supported class. They are not a statement about whether the repository builds, passes its tests or is broken.",
+          : "The reported commit was fetched in a disposable container and inspected as source data.",
+        kiroReview === null
+          ? "No dependencies were fetched and no source was sent to a model. The report describes which checks ran and what they found."
+          : "No dependencies were fetched and no repository file was sent to a model. Only bounded structured facts (file count, detected kind, audit counts, policy findings and the declared build, test and install-hook commands as untrusted text) went to Kiro for an advisory overview. The measured summary and the Kiro review are separate.",
         manifest === null
           ? "This repository HEAD cannot be built, tested or repaired by this worker while source policy rejects it, and pinning it would not change that."
-          : "To build, test or repair this repository, the operator must pin this exact commit in the GitHub catalog. HEAD may move, so the commit above is the only revision that was inspected.",
+          : site?.kind === "audited"
+            ? "The static site check covers file references. Browser behavior and JavaScript were outside its scope."
+            : "Build and test require an approved commit that fits the worker's supported profile.",
         ...(scriptsProfile === undefined
           ? []
           : [
@@ -752,8 +921,11 @@ export class GithubJobRunner implements JobRunner {
                 ? "package.json declares npm scripts, and the root package.json and package-lock.json passed the npm-scripts profile checks. This is a preliminary check of two root files only: the snapshot size limits, dependency download, install, build and tests were not checked, so it is not a build or test result."
                 : "package.json declares npm scripts, so the root files were checked against the npm-scripts profile. The findings above say why this commit does not fit it. Nothing was built, installed or run.",
             ]),
+        ...(siteSection === null ? [] : [siteSection.note]),
       ],
     };
+    if (siteSection !== null) Object.assign(payload, siteSection.fields);
+    if (kiroReview !== null) payload["kiroReview"] = kiroReview;
     return report.result(payload) ? { kind: "completed" } : ABORTED;
   }
 
@@ -772,6 +944,11 @@ export class GithubJobRunner implements JobRunner {
   }
 
   async cleanup(req: CleanupRequest): Promise<CleanupProof> {
+    if (this.o.pinnedEvaluator !== undefined) {
+      const pilot = await this.o.pinnedEvaluator.runner.cleanup(req);
+      if (!pilot.confirmed) return pilot;
+      if (pilot.executionId !== req.executionId) return { confirmed: false, reason: "pilot cleanup proof is for a different execution" };
+    }
     const sandbox = await this.o.fallback.cleanup(req);
     if (sandbox.confirmed !== true) return sandbox;
     const registryId = deriveRegistryExecutionId(req.executionId);

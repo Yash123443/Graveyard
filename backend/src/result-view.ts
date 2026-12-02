@@ -158,8 +158,26 @@ const GITHUB_SUMMARIES: Readonly<Partial<Record<ResultOutcome, string>>> = {
 };
 
 function summaryFor(outcome: ResultOutcome, result: Record<string, unknown> | undefined): string {
-  if (outcome === "source-inspected" && result !== undefined && result["inspection"] === null) {
-    return SOURCE_REJECTED_SUMMARY;
+  if (result?.["sourceKind"] === "github-unpinned-build") {
+    if (outcome === "passing") return "GRAVEYARD built this public repository and its tests passed offline.";
+    if (outcome === "failing-undiagnosed") return "The public repository was built or tested offline, and a check failed. The stage results show where it stopped.";
+    if (outcome === "tests-not-run") return "The public repository built offline. The test result could not be confirmed.";
+  }
+  if (result?.["runMode"] === "tracewise-pilot") {
+    if (outcome === "passing") {
+      const count = result["testsPassed"];
+      const tests = typeof count === "number" && Number.isSafeInteger(count) && count > 0
+        ? `${count} tests passed`
+        : "its tests passed";
+      return `TRACEWISE built successfully and ${tests} offline. Dependencies came from the prepared local image for this commit.`;
+    }
+    if (outcome === "failing-undiagnosed") return "The TRACEWISE build or tests failed offline. See the measured stage results below.";
+  }
+  if (outcome === "source-inspected" && result !== undefined) {
+    if (result["inspection"] === null) return SOURCE_REJECTED_SUMMARY;
+    if (isObj(result["projectSummary"])) {
+      return "GRAVEYARD inspected the reported commit. The project summary shows which checks ran and why install, build or test steps were skipped.";
+    }
   }
   if (result !== undefined && result["sourceKind"] === "github-pinned") {
     const specific = GITHUB_SUMMARIES[outcome];

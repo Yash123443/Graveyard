@@ -3,6 +3,7 @@ import { checkHealth, looksLikeRepoUrl } from './api'
 import { useRepairJob, type StreamState } from './useRepairJob'
 import { buildResultModel } from './result'
 import ResultPanel from './ResultPanel'
+import ResultChat from './ResultChat'
 import './workspace.css'
 import './sanctum.css'
 
@@ -86,6 +87,8 @@ export default function Workspace() {
   const running = job?.status === 'running'
   const activeStage = job ? STAGES.findIndex((s) => s === job.stage) : -1
   const resultModel = useMemo(() => (repo.result ? buildResultModel(repo.result) : null), [repo.result])
+  const resultAtTop = resultModel !== null &&
+    (resultModel.projectSummary !== null || repo.result?.result?.runMode === 'tracewise-pilot' || repo.result?.result?.sourceKind === 'github-unpinned-build')
 
   return (
     <div className="ws-scroll">
@@ -166,21 +169,34 @@ export default function Workspace() {
               </dl>
             )}
             {repo.notice && <p className="ws-error" role="alert">{repo.notice}</p>}
+            {repo.result?.outcome === 'source-inspected' && (
+              <p className="ws-verdict ws-verdict--neutral" role="status">
+                <strong>Inspection complete.</strong> This is a read-only report. Nothing was built, run or repaired. See the result below.
+              </p>
+            )}
             {repo.hasJob && (
               <div className="ws-actions">
+                {repo.result?.terminal && <button type="button" className="ws-button" onClick={() => document.getElementById("ws-question")?.focus()}>Ask about this result</button>}
                 {job?.status === 'queued' && (
                   <button className="ws-button ws-button--danger" type="button" disabled={repo.busy !== 'idle'} onClick={() => void repo.cancel()}>
                     {repo.busy === 'cancelling' ? 'Cancelling…' : 'Cancel queued job'}
                   </button>
                 )}
                 {(repo.terminal || (!job && repo.notice)) && (
-                  <button className="ws-button ws-button--quiet" type="button" onClick={repo.forget}>Clear job from this tab</button>
+                  <button className="ws-button ws-button--quiet" type="button" onClick={repo.forget}>{repo.result?.outcome === 'source-inspected' ? 'Clear report from this tab' : 'Clear job from this tab'}</button>
                 )}
               </div>
             )}
             {repo.hasJob && job?.status === 'queued' && <p className="ws-hint">Cancel it before clearing: the access token exists only in this tab.</p>}
           </section>
         </div>}
+
+        {resultAtTop && resultModel && repo.jobId && (
+          <section className="ws-card" aria-labelledby="ws-result-title">
+            <h2 id="ws-result-title">{resultModel.projectSummary ? 'Inspection report' : 'Build and test result'}</h2>
+            <><ResultPanel model={resultModel} jobId={repo.jobId} />{repo.credential && repo.result?.terminal && <ResultChat key={repo.jobId} credential={repo.credential} />}</>
+          </section>
+        )}
 
         {repo.hasJob && <section className="ws-card" aria-labelledby="ws-stage-title">
           <h2 id="ws-stage-title">Stage timeline</h2>
@@ -234,7 +250,7 @@ export default function Workspace() {
           </section>
         </div>}
 
-        {repo.hasJob && <section className="ws-card" aria-labelledby="ws-result-title" aria-busy={repo.resultState === 'loading'}>
+        {repo.hasJob && !resultAtTop && <section className="ws-card" aria-labelledby="ws-result-title" aria-busy={repo.resultState === 'loading'}>
           <h2 id="ws-result-title">Result</h2>
           {!repo.hasJob && <p className="ws-muted">No job in this tab.</p>}
           {repo.hasJob && job && !repo.terminal && <p className="ws-muted">The job has not finished. Its result appears here when it does.</p>}
@@ -243,11 +259,12 @@ export default function Workspace() {
             <div>
               <p className="ws-error" role="alert">{repo.resultError}</p>
               <div className="ws-actions">
+                {repo.result?.terminal && <button type="button" className="ws-button" onClick={() => document.getElementById("ws-question")?.focus()}>Ask about this result</button>}
                 <button className="ws-button ws-button--quiet" type="button" onClick={repo.reloadResult}>Try again</button>
               </div>
             </div>
           )}
-          {resultModel && repo.jobId && <ResultPanel model={resultModel} jobId={repo.jobId} />}
+          {resultModel && repo.jobId && <><ResultPanel model={resultModel} jobId={repo.jobId} />{repo.credential && repo.result?.terminal && <ResultChat key={repo.jobId} credential={repo.credential} />}</>}
         </section>}
         </div>
       </main>

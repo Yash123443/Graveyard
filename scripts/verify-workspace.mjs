@@ -162,6 +162,56 @@ try {
   assert.equal(m.inspection.commit, null)
   assert.equal(buildResultModel(view()).inspection, null)
 
+  // Static-site classification of an unpinned inspection: shown when reported, never a build or repair claim.
+  const classified = (extra) => view({
+    outcome: 'source-inspected',
+    repair: { verified: false, patchApplied: false, patchProposed: false, diagnosed: false },
+    verifiedDiff: null,
+    result: { verdict: 'source-inspected', sourceKind: 'github-unpinned-head', executed: false, source: { commit: SHA, pinned: false }, analysis: { findings: [] }, notes: [], ...extra },
+  })
+  m = buildResultModel(classified({
+    classification: { kind: 'static-site', entry: 'index.html', scope: 'partial-reference-audit' },
+    staticSite: { findings: [{ code: 'static-site-scope', detail: 'Partial audit.' }, { code: 'missing-local-asset', detail: 'index.html: gone.png' }, { code: 'bogus', detail: 'x' }], problemCount: 1 },
+  }))
+  assert.equal(m.siteClassification.recognized, true)
+  assert.equal(m.siteClassification.scope, 'Partial audit.')
+  assert.deepEqual(m.siteClassification.problems, ['index.html: gone.png'])
+  assert.equal(m.siteClassification.problemCount, 1)
+  assert.equal(m.verified, false)
+  m = buildResultModel(classified({ classification: { kind: 'not-recognized', scope: 'repository-root-only', subdirectoryHints: [{ path: 'web/package.json' }, { path: '../x y' }, 5] } }))
+  assert.equal(m.siteClassification.recognized, false)
+  assert.deepEqual(m.siteClassification.hints, ['web/package.json'])
+  assert.equal(buildResultModel(classified({ classification: { kind: 'other' } })).siteClassification, null)
+  assert.equal(buildResultModel(classified({})).siteClassification, null)
+  assert.equal(buildResultModel(view()).siteClassification, null)
+
+  // Deterministic project summary and optional Kiro review: both read defensively, kept as separate models.
+  m = buildResultModel(classified({
+    projectSummary: {
+      headline: 'Static HTML and CSS site',
+      details: ['d1', 5],
+      checks: {
+        install: { status: 'skipped', reason: 'no package.json' },
+        build: { status: 'skipped', reason: 'no build script' },
+        test: { status: 'passed', reason: 'invalid status is dropped' },
+        browser: { status: 'pending', reason: 'rendering not checked' },
+      },
+    },
+    kiroReview: { status: 'ok', modelAuthored: true, advisory: true, overview: 'A small site.', nextChecks: ['Open it in a browser.'] },
+  }))
+  assert.equal(m.projectSummary.headline, 'Static HTML and CSS site')
+  assert.deepEqual(m.projectSummary.details, ['d1'])
+  assert.deepEqual(m.projectSummary.checks.map((c) => [c.label, c.status]), [['Install', 'skipped'], ['Build', 'skipped'], ['Browser and runtime', 'pending']])
+  assert.deepEqual(m.kiroReview, { status: 'ok', overview: 'A small site.', nextChecks: ['Open it in a browser.'], reason: '' })
+  // A failed review shows only the fixed fallback reason, never model text; a forged "ok" without modelAuthored is a fallback.
+  m = buildResultModel(classified({ kiroReview: { status: 'rejected', modelAuthored: false, overview: 'ignored', reason: 'Not available.' } }))
+  assert.deepEqual(m.kiroReview, { status: 'fallback', overview: '', nextChecks: [], reason: 'Not available.' })
+  m = buildResultModel(classified({ kiroReview: { status: 'ok', overview: 'x' } }))
+  assert.equal(m.kiroReview.status, 'fallback')
+  assert.equal(buildResultModel(classified({})).kiroReview, null)
+  assert.equal(buildResultModel(classified({})).projectSummary, null)
+  assert.equal(buildResultModel(view()).kiroReview, null)
+
   console.log('Workspace SSE parser, error classification and result presentation checks passed.')
 } finally {
   await rm(temporary, { recursive: true, force: true })

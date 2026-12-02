@@ -60,6 +60,46 @@ export interface InspectionModel {
   rootChecksPassed: boolean | null
 }
 
+export interface SiteClassificationModel {
+  /** Short label of what the backend reported. Fixed text chosen here, never repository text. */
+  label: string
+  recognized: boolean
+  /** Backend scope statement of the partial static-site check, when reported. */
+  scope: string | null
+  /** Concise problems of the static-site check (detail text only). */
+  problems: string[]
+  /** Problems found including unlisted ones, only when the reported count is a valid integer. */
+  problemCount: number | null
+  /** Paths of manifest-like files below the root, only from the backend listing evidence. */
+  hints: string[]
+}
+
+export interface CheckModel {
+  /** Fixed label chosen here: Install, Build, Test or Browser and runtime. */
+  label: string
+  /** 'skipped' or 'pending'. Never a pass or a fail: nothing is run by an inspection. */
+  status: 'skipped' | 'pending'
+  reason: string
+}
+
+/** The backend's deterministic summary of measured facts, with a reason per check. */
+export interface ProjectSummaryModel {
+  kind: string | null
+  headline: string
+  details: string[]
+  checks: CheckModel[]
+}
+
+/** The optional model-authored overview. Advisory text, never a measured fact. */
+export interface KiroReviewModel {
+  /** 'ok' when Kiro answered and the answer validated; 'fallback' otherwise (nothing from Kiro is shown). */
+  status: 'ok' | 'fallback'
+  overview: string
+  nextChecks: string[]
+  /** Fallback explanation from the backend (fixed wording), when status is 'fallback'. */
+  reason: string
+}
+
 export interface ResultModel {
   outcome: string
   headline: string
@@ -79,6 +119,12 @@ export interface ResultModel {
   staticAudit: StaticAuditModel | null
   /** Unpinned source inspection facts (outcome `source-inspected` only). */
   inspection: InspectionModel | null
+  /** Static-site classification of an unpinned inspection (outcome `source-inspected` only), when reported. */
+  siteClassification: SiteClassificationModel | null
+  /** Deterministic measured summary of an unpinned inspection (outcome `source-inspected` only). */
+  projectSummary: ProjectSummaryModel | null
+  /** Optional Kiro advisory review of an unpinned inspection (outcome `source-inspected` only), when requested. */
+  kiroReview: KiroReviewModel | null
   infrastructure: string | null
   notes: string[]
 }
@@ -217,6 +263,83 @@ function inspectionOf(result: Record<string, unknown> | null): InspectionModel |
   return { commit, profile, rootChecksPassed }
 }
 
+const SAFE_HINT_PATH = /^[A-Za-z0-9._/-]{1,120}$/
+
+const CHECK_LABELS: ReadonlyArray<readonly [string, string]> = [
+  ['install', 'Install'],
+  ['build', 'Build'],
+  ['test', 'Test'],
+  ['browser', 'Browser and runtime'],
+]
+
+function projectSummaryOf(result: Record<string, unknown> | null): ProjectSummaryModel | null {
+  if (result === null || !isRecord(result.projectSummary)) return null
+  const s = result.projectSummary
+  const headline = str(s.headline, 200)
+  if (headline === null || !isRecord(s.checks)) return null
+  const checks: CheckModel[] = []
+  for (const [key, label] of CHECK_LABELS) {
+    const c = s.checks[key]
+    if (!isRecord(c)) continue
+    const reason = str(c.reason, 900)
+    const status = c.status
+    if (reason === null || (status !== 'skipped' && status !== 'pending')) continue
+    checks.push({ label, status, reason })
+  }
+  const details = Array.isArray(s.details)
+    ? s.details.filter((x): x is string => typeof x === 'string').slice(0, 6).map((x) => x.slice(0, 500))
+    : []
+  return { kind: str(s.kind, 30), headline, details, checks }
+}
+
+function kiroReviewOf(result: Record<string, unknown> | null): KiroReviewModel | null {
+  if (result === null || !isRecord(result.kiroReview)) return null
+  const r = result.kiroReview
+  if (r.status === 'ok' && r.modelAuthored === true) {
+    const overview = str(r.overview, 600)
+    if (overview !== null && overview !== '') {
+      return { status: 'ok', overview, nextChecks: strings(r.nextChecks, 5), reason: '' }
+    }
+  }
+  return {
+    status: 'fallback',
+    overview: '',
+    nextChecks: [],
+    reason: str(r.reason, 400) ?? "Kiro's advisory overview is not available for this inspection.",
+  }
+}
+
+/**
+ * Reads the optional `classification` (and `staticSite`) a source-inspected result may carry. Unknown
+ * kinds or malformed parts are left out. Nothing here claims a build, a pass or a repair.
+ */
+function siteClassificationOf(result: Record<string, unknown> | null): SiteClassificationModel | null {
+  if (result === null || !isRecord(result.classification)) return null
+  const cls = result.classification
+  if (cls.kind === 'static-site') {
+    const site = isRecord(result.staticSite) ? result.staticSite : null
+    let scope: string | null = null
+    const problems: string[] = []
+    for (const f of site !== null && Array.isArray(site.findings) ? site.findings.slice(0, 8) : []) {
+      if (!isRecord(f)) continue
+      const code = str(f.code, 60)
+      const detail = str(f.detail, 400)
+      if (code === null || detail === null) continue
+      if (code === 'static-site-scope') scope = detail
+      else if (STATIC_PROBLEM_CODES.has(code)) problems.push(detail)
+    }
+    const count = site === null ? null : site.problemCount
+    const problemCount = typeof count === 'number' && Number.isInteger(count) && count >= 0 && count <= 100000 ? count : null
+    return { label: 'Static site (partial reference check only)', recognized: true, scope, problems, problemCount, hints: [] }
+  }
+  if (cls.kind === 'not-recognized') {
+    const raw = Array.isArray(cls.subdirectoryHints) ? cls.subdirectoryHints.slice(0, 5) : []
+    const hints = raw.flatMap((h) => (isRecord(h) && typeof h.path === 'string' && SAFE_HINT_PATH.test(h.path) ? [h.path] : []))
+    return { label: 'Not recognized: only the repository root was checked', recognized: false, scope: null, problems: [], problemCount: null, hints }
+  }
+  return null
+}
+
 export function buildResultModel(view: ResultView): ResultModel {
   const head = HEADLINES[view.outcome] ?? { text: 'Unrecognised result', tone: 'warn' as Tone }
   const result = view.result
@@ -252,6 +375,9 @@ export function buildResultModel(view: ResultView): ResultModel {
     findings,
     staticAudit,
     inspection: view.outcome === 'source-inspected' ? inspectionOf(result) : null,
+    siteClassification: view.outcome === 'source-inspected' ? siteClassificationOf(result) : null,
+    projectSummary: view.outcome === 'source-inspected' ? projectSummaryOf(result) : null,
+    kiroReview: view.outcome === 'source-inspected' ? kiroReviewOf(result) : null,
     infrastructure: view.infrastructure ? `${view.infrastructure.kind}: ${view.infrastructure.message}`.slice(0, 400) : null,
     notes: result === null ? [] : strings(result.notes, 6),
   }

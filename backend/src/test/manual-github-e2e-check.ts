@@ -155,6 +155,14 @@
  *   - the same Vite middleware forwards any body whose repoUrl passes validateGithubUrl, except the placeholder
  *     catalog URL (400). Invalid URLs still get 400. Forwarded bodies and remembered job ids are handled as above.
  * Whether a repository is public is learned only from the fetch; a private or missing one fails as infrastructure.
+ *
+ * KIRO INSPECTION REVIEW (browser demo only; written by Kiro without a shell, NOT compiled or run, UNVERIFIED).
+ * Set GRAVEYARD_DEMO_KIRO_INSPECT=1 together with GRAVEYARD_DEMO_INSPECT_PUBLIC=1 (scripts/start-demo.ps1 is not changed;
+ * set the variable in the shell). Without public inspection, or with any other non-empty value, it fails closed. Default off.
+ * It adds only GRAVEYARD_GITHUB_KIRO_INSPECT=1 to the worker environment (agents are already kiro-v2 in the demo). Each
+ * unpinned inspection then sends bounded structured facts ONCE to LIVE Kiro after the acquisition container is proven
+ * removed, and stores an advisory overview and next checks next to the deterministic project summary. The pinned repair
+ * path is unchanged.
  */
 
 import { createHash, randomBytes, randomInt } from "node:crypto";
@@ -174,6 +182,12 @@ import { NPM_ACQ_LABEL_ID, npmAcquisitionContainerName } from "../npm-registry-a
 import { ACQ_LABEL_ID, acquisitionContainerName } from "../git-acquisition.js";
 import { EGRESS_PROXY_LABEL, PROBE_SCRIPT } from "../egress-guard.js";
 import { LABEL_EXECUTION, containerNameFor, spawnExecutor } from "../docker-sandbox.js";
+import {
+  TRACEWISE_REPO_URL as TRACEWISE_URL,
+  TRACEWISE_COMMIT_SHA as TRACEWISE_COMMIT,
+  cleanupTracewisePilot,
+  runTracewisePilot,
+} from "../tracewise-pilot.js";
 import { createRunDir, ensureOwnedParent, removeRunDir, writeFixture } from "../fixture-workspace.js";
 import { executionIdFor } from "../leases.js";
 import { NODE_FIXTURE_IMAGE } from "../node-fixture-runner.js";
@@ -222,6 +236,15 @@ const INSPECT_VAR = "GRAVEYARD_DEMO_INSPECT_PUBLIC";
  * flag without the browser demo, fails closed.
  */
 const INSPECT_PUBLIC = process.env[INSPECT_VAR] === "1";
+const KIRO_INSPECT_VAR = "GRAVEYARD_DEMO_KIRO_INSPECT";
+const TRACEWISE_IMAGE_VAR = "GRAVEYARD_DEMO_TRACEWISE_IMAGE";
+const RUN_ELIGIBLE_PUBLIC_VAR = "GRAVEYARD_DEMO_RUN_ELIGIBLE_PUBLIC";
+/**
+ * Browser demo only, and only together with public inspection: each unpinned source inspection also gets one
+ * LIVE Kiro advisory overview built from bounded structured facts (never a raw repository file). Sets the
+ * worker's GRAVEYARD_GITHUB_KIRO_INSPECT=1. Any other non-empty value fails closed. Default off.
+ */
+const KIRO_INSPECT = process.env[KIRO_INSPECT_VAR] === "1";
 const DEV_DEPS_VAR = "GRAVEYARD_GITHUB_NPM_DEV_DEPENDENCIES";
 const USE_DEV_DEPS = process.env[DEV_DEPS_VAR] === "1";
 const DEFAULT_DEMO_PORT = 3010;
@@ -533,6 +556,13 @@ test(
       const inspectVar = process.env[INSPECT_VAR];
       if (inspectVar !== undefined && inspectVar !== "" && inspectVar !== "1") throw new FailClosed(`${INSPECT_VAR} must be exactly 1 when set`);
       if (INSPECT_PUBLIC && !DEMO) throw new FailClosed(`${INSPECT_VAR}=1 is a browser demo option and requires ${DEMO_VAR}=1`);
+      const kiroInspectVar = process.env[KIRO_INSPECT_VAR];
+      if (kiroInspectVar !== undefined && kiroInspectVar !== "" && kiroInspectVar !== "1") throw new FailClosed(`${KIRO_INSPECT_VAR} must be exactly 1 when set`);
+      if (KIRO_INSPECT && !INSPECT_PUBLIC) throw new FailClosed(`${KIRO_INSPECT_VAR}=1 requires ${INSPECT_VAR}=1 (and therefore ${DEMO_VAR}=1)`);
+      const publicBuild = process.env[RUN_ELIGIBLE_PUBLIC_VAR];
+      if (publicBuild !== undefined && (publicBuild !== "1" || !INSPECT_PUBLIC)) {
+        throw new FailClosed(`${RUN_ELIGIBLE_PUBLIC_VAR} requires public intake and must be exactly 1`);
+      }
       const devDepsVar = process.env[DEV_DEPS_VAR];
       if (devDepsVar !== undefined && devDepsVar !== "0" && !USE_DEV_DEPS) {
         throw new FailClosed(`${DEV_DEPS_VAR} must be exactly 1 or 0`);
@@ -569,6 +599,12 @@ test(
         log.push(`mode: ${REPAIR_REQUESTED ? "npm scripts repair (LIVE Kiro agents kiro-v2, GRAVEYARD_GITHUB_NPM_SCRIPTS=1)" : "supported fixture"} ${targetUrl} @ ${targetCommit}`);
       } else if (!STATIC_REQUESTED) {
         log.push("mode: default pinned Hello-World");
+      }
+      const tracewiseImage = process.env[TRACEWISE_IMAGE_VAR];
+      if (tracewiseImage !== undefined && (
+        !DEMO || targetUrl !== TRACEWISE_URL || targetCommit !== TRACEWISE_COMMIT || !/^sha256:[0-9a-f]{64}$/.test(tracewiseImage)
+      )) {
+        throw new FailClosed(`${TRACEWISE_IMAGE_VAR} requires browser demo mode, the approved TRACEWISE pin, and a local immutable image ID`);
       }
 
       await must("docker daemon check", ["version", "--format", "{{.Server.Version}}"], 15_000).then((r) => log.push(`docker server ${r.stdout.trim()}`));
@@ -698,8 +734,22 @@ test(
           ...(REPAIR_REQUESTED ? { GRAVEYARD_GITHUB_NPM_SCRIPTS: "1" } : {}),
           ...(USE_DEV_DEPS ? { [DEV_DEPS_VAR]: "1" } : {}),
           ...(INSPECT_PUBLIC ? { GRAVEYARD_GITHUB_ALLOW_UNPINNED: "1" } : {}),
+          ...(KIRO_INSPECT ? { GRAVEYARD_GITHUB_KIRO_INSPECT: "1" } : {}),
+          ...(publicBuild === "1" ? { GRAVEYARD_GITHUB_RUN_ELIGIBLE_PUBLIC: "1" } : {}),
         },
-        { log: (level, message, fields) => workerLog.push(`${level} ${message}${fields === undefined ? "" : ` ${JSON.stringify(fields)}`}`) },
+        {
+          log: (level, message, fields) => workerLog.push(`${level} ${message}${fields === undefined ? "" : ` ${JSON.stringify(fields)}`}`),
+          ...(tracewiseImage === undefined ? {} : {
+            githubPinnedEvaluator: {
+              repoUrl: TRACEWISE_URL,
+              commit: TRACEWISE_COMMIT,
+              runner: {
+                run: (ctx) => runTracewisePilot(spawnExecutor, ctx, { seedImageId: tracewiseImage }),
+                cleanup: (req) => cleanupTracewisePilot(spawnExecutor, req.executionId),
+              },
+            },
+          }),
+        },
       );
       if (!started.started) throw new FailClosed(`worker refused to start: ${started.message}`);
       worker = started;
@@ -709,6 +759,8 @@ test(
       if ((gh.npmScripts === true) !== REPAIR_REQUESTED) throw new FailClosed("npm scripts mode must be on exactly in npm repair mode");
       if ((gh.npmDevDependencies === true) !== USE_DEV_DEPS) throw new FailClosed("npm dev dependencies differ from the configured mode");
       if ((gh.allowUnpinned === true) !== INSPECT_PUBLIC) throw new FailClosed(`unpinned intake must be on exactly when ${INSPECT_VAR}=1`);
+      if ((gh.kiroInspect === true) !== KIRO_INSPECT) throw new FailClosed(`the Kiro inspection review must be on exactly when ${KIRO_INSPECT_VAR}=1`);
+      if ((gh.runEligiblePublic === true) !== (publicBuild === "1")) throw new FailClosed("public build configuration differs");
       if (supported) {
         const re = gh.registryEgress;
         if (re === null || re === undefined || re.network !== names.regNet || re.proxyContainer !== names.regProxy || re.proxyUrl !== `http://${regProxyIp}:${PROXY_PORT}`) {
@@ -824,10 +876,14 @@ test(
           throw new FailClosed(`Vite did not bind 127.0.0.1:${String(demoPort)}`);
         }
         console.log(`DEMO  Workspace: http://127.0.0.1:${String(demoPort)}/#/workspace`);
-        console.log(`DEMO  Fixture:   ${targetUrl}`);
-        console.log(`DEMO  Pinned commit ${targetCommit}. Paste the fixture URL in the workspace and give consent; no job is submitted for you.`);
+        console.log(`DEMO  Repository: ${targetUrl}`);
+        console.log(`DEMO  Pinned commit ${targetCommit}. Paste the repository URL in the workspace and give consent; no job is submitted for you.`);
+        if (tracewiseImage !== undefined) console.log("DEMO  TRACEWISE will build and run its original tests offline using its prepared image.");
         if (INSPECT_PUBLIC) {
           console.log("DEMO  Public inspection is on: any other public https://github.com/<owner>/<repo> URL is inspected read-only at its current HEAD (resolved commit and root-file findings; nothing installed, built or run, no model call).");
+        }
+        if (KIRO_INSPECT) {
+          console.log("DEMO  Kiro inspection review is on: after each public inspection, bounded structured facts (file count, detected kind, audit counts, policy findings, declared build/test/install-hook commands; no raw repository file) are sent once to LIVE Kiro for an advisory overview. Nothing is installed, built or run.");
         }
         console.log("DEMO  Ctrl+C (SIGINT) stops everything: Vite first, then worker, API, Docker proxies, networks and temporary directories.");
         await new Promise<void>((done) => {

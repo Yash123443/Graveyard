@@ -46,6 +46,21 @@ import { validateGithubUrl } from "../url.js";
 import { generateRawToken, verifyToken } from "../token.js";
 import { createJob, findJobById, getTokenHash, cancelJob, getJobResultRecord } from "../jobs.js";
 import { presentResult } from "../result-view.js";
+import { buildChatFacts, cleanChatText, createChatResponder, type ChatResponder } from "../chat.js";
+import { CHAT_LIMITS } from "../kiro-agent.js";
+
+interface ChatBody {
+  question: string;
+  history?: Array<{ role: "user" | "assistant"; text: string }>;
+}
+
+export interface JobRoutesOptions {
+  db: DatabaseSync;
+  /** Responder for POST /api/jobs/:id/chat. Omitted: built using the server CLI configuration. null: disabled (503). */
+  chat?: ChatResponder | null;
+  /** Max simultaneous chat answers (default 2); excess gets 429. */
+  maxConcurrentChats?: number;
+}
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -99,7 +114,7 @@ interface CancelJobParams {
 // Plugin
 // ---------------------------------------------------------------------------
 
-export const jobRoutes: FastifyPluginAsync<{ db: DatabaseSync }> = async (
+export const jobRoutes: FastifyPluginAsync<JobRoutesOptions> = async (
   fastify: FastifyInstance,
   options,
 ): Promise<void> => {
@@ -405,6 +420,118 @@ export const jobRoutes: FastifyPluginAsync<{ db: DatabaseSync }> = async (
         });
       }
       return reply.status(200).send(presentResult(record));
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // POST /api/jobs/:id/chat
+  // -------------------------------------------------------------------------
+  //
+  // Typed Q&A about one terminal job. Same Bearer auth as /result. The evidence is rebuilt on the
+  // server from presentResult (whitelisted measured facts only, see chat.ts); the client supplies
+  // only the question and up to four recent turns, which are redacted and capped.
+  //   200 {answer}  401/403 auth  409 job not terminal  422 invalid body  429 busy
+  //   502 bad model output / failed  503 chat not enabled or Kiro unavailable  504 timeout
+
+  const chatResponder: ChatResponder | null = options.chat === undefined ? createChatResponder() : options.chat;
+  const maxChat = options.maxConcurrentChats ?? 2;
+  let activeChats = 0;
+
+  fastify.post<{ Params: GetJobParams; Body: ChatBody }>(
+    "/api/jobs/:id/chat",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["question"],
+          additionalProperties: false,
+          properties: {
+            question: { type: "string", minLength: 1, maxLength: CHAT_LIMITS.maxQuestionChars },
+            history: {
+              type: "array",
+              maxItems: CHAT_LIMITS.maxHistoryTurns,
+              items: {
+                type: "object",
+                required: ["role", "text"],
+                additionalProperties: false,
+                properties: {
+                  role: { type: "string", enum: ["user", "assistant"] },
+                  text: { type: "string", maxLength: CHAT_LIMITS.maxTurnChars },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const authHeader = request.headers["authorization"];
+      if (typeof authHeader !== "string" || !BEARER_RE.test(authHeader)) {
+        return reply.status(401).send({
+          statusCode: 401,
+          error: "Unauthorized",
+          message: "Authorization header must be: Bearer <64 lowercase hex chars>",
+        });
+      }
+      const { id: jobId } = request.params;
+      const storedHash = getTokenHash(db, jobId) ?? DUMMY_HASH;
+      if (!verifyToken(authHeader.slice(7), storedHash)) {
+        return reply.status(403).send({ statusCode: 403, error: "Forbidden", message: "Invalid token for this resource" });
+      }
+      const record = getJobResultRecord(db, jobId);
+      if (record === null) {
+        return reply.status(403).send({ statusCode: 403, error: "Forbidden", message: "Invalid token for this resource" });
+      }
+      const view = presentResult(record);
+      if (!view.terminal) {
+        return reply.status(409).send({
+          statusCode: 409,
+          error: "Conflict",
+          message: "The job has not finished. Ask again once it is completed, failed, cancelled or timed out.",
+        });
+      }
+      const question = cleanChatText(request.body.question, CHAT_LIMITS.maxQuestionChars);
+      if (question.length === 0) {
+        return reply.status(422).send({ statusCode: 422, error: "Unprocessable Entity", message: "question must not be empty" });
+      }
+      const history = (request.body.history ?? []).map((t) => ({ role: t.role, text: cleanChatText(t.text, CHAT_LIMITS.maxTurnChars) }));
+      if (chatResponder === null) {
+        return reply.status(503).send({
+          statusCode: 503,
+          error: "Service Unavailable",
+          message: "Result Q&A is not enabled on this server.",
+        });
+      }
+      if (activeChats >= maxChat) {
+        return reply.status(429).header("Retry-After", "5").send({
+          statusCode: 429,
+          error: "Too Many Requests",
+          message: "Too many questions are being answered. Try again shortly.",
+        });
+      }
+
+      activeChats += 1;
+      const controller = new AbortController();
+      const onClose = (): void => {
+        if (!reply.raw.writableEnded) controller.abort();
+      };
+      reply.raw.once("close", onClose);
+      try {
+        const out = await chatResponder({ facts: buildChatFacts(view), question, history, signal: controller.signal });
+        if (out.status === "ok") return reply.status(200).send({ answer: out.value.answer });
+        if (out.status === "timed-out") {
+          return reply.status(504).send({ statusCode: 504, error: "Gateway Timeout", message: "The assistant did not answer in time." });
+        }
+        if (out.status === "unavailable" || out.status === "aborted") {
+          return reply.status(503).send({ statusCode: 503, error: "Service Unavailable", message: "The assistant is unavailable right now." });
+        }
+        return reply.status(502).send({ statusCode: 502, error: "Bad Gateway", message: "The assistant could not produce a usable answer." });
+      } catch {
+        return reply.status(502).send({ statusCode: 502, error: "Bad Gateway", message: "The assistant could not produce a usable answer." });
+      } finally {
+        activeChats -= 1;
+        reply.raw.removeListener("close", onClose);
+      }
     },
   );
 };

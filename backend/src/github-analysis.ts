@@ -24,6 +24,7 @@
  */
 
 import { sanitize } from "./acquisition-policy.js";
+import { summarizePolicyViolations } from "./dependency-diagnostics.js";
 import { checkOperatorFixture } from "./npm-operator-fixture.js";
 
 export const ROOT_FILE_NAMES: readonly string[] = Object.freeze(["package.json", "package-lock.json", "build.mjs", "test.mjs"]);
@@ -163,7 +164,7 @@ export function analyzeRootFiles(files: RootFiles, opts: { dependencyAcquisition
     if (r.ok) {
       facts.expectedPackages = r.packageCount;
     } else {
-      for (const v of r.violations.slice(0, MAX_POLICY_FINDINGS)) {
+      for (const v of summarizePolicyViolations(r.violations, MAX_POLICY_FINDINGS)) {
         findings.push({ code: "dependency-policy-rejected", detail: sanitize(v, 200) });
       }
     }

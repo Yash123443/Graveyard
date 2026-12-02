@@ -56,6 +56,11 @@
  *                                On: the npm-scripts profile also accepts flat, unscoped devDependencies (the whole lock stays
  *                                within the existing 8-package, 64 KiB bounds), acquired and installed with
  *                                `--include=dev --ignore-scripts`. Off: any devDependencies make the project unsupported.
+ *   GRAVEYARD_GITHUB_KIRO_INSPECT
+ *                                optional, exactly "1" (on) or "0" (off, default). On: after an UNPINNED source inspection, bounded
+ *                                structured facts (never a raw repository file) are sent once to LIVE Kiro for an advisory overview
+ *                                (inspection-review.ts). Requires GRAVEYARD_GITHUB_ALLOW_UNPINNED=1 and GRAVEYARD_WORKER_AGENTS
+ *                                kiro-v2 or kiro-v3. A failed review is recorded as a fallback; the job still completes.
  *   The proxy URLs must be http://<private IPv4>:<port>. Nothing here changes the default: without these
  *   variables the worker runs only operator fixtures and no network guard ever attests.
  *
@@ -88,8 +93,12 @@ export const GITHUB_ENV_VARS: readonly string[] = Object.freeze([
   "GRAVEYARD_GITHUB_ALLOW_UNPINNED",
   "GRAVEYARD_GITHUB_NPM_SCRIPTS",
   "GRAVEYARD_GITHUB_NPM_DEV_DEPENDENCIES",
+  "GRAVEYARD_GITHUB_KIRO_INSPECT",
+  "GRAVEYARD_GITHUB_RUN_ELIGIBLE_PUBLIC",
 ]);
 export const ALLOW_UNPINNED_VAR = "GRAVEYARD_GITHUB_ALLOW_UNPINNED";
+export const KIRO_INSPECT_VAR = "GRAVEYARD_GITHUB_KIRO_INSPECT";
+export const RUN_ELIGIBLE_PUBLIC_VAR = "GRAVEYARD_GITHUB_RUN_ELIGIBLE_PUBLIC";
 export const NPM_SCRIPTS_VAR = "GRAVEYARD_GITHUB_NPM_SCRIPTS";
 export const NPM_DEV_DEPENDENCIES_VAR = "GRAVEYARD_GITHUB_NPM_DEV_DEPENDENCIES";
 export const DEFAULT_GIT_IMAGE = "alpine/git:2.47.2";
@@ -123,6 +132,8 @@ export interface GithubConfig {
    * Absent or false: unchanged behaviour.
    */
   allowUnpinned?: boolean;
+  /** Build and test eligible public npm repositories at their resolved commit. */
+  runEligiblePublic?: boolean;
   /**
    * Opt-in (GRAVEYARD_GITHUB_NPM_SCRIPTS=1): a PINNED repository whose package.json declares
    * `scripts` and fits the npm-scripts profile has its `npm run build` and `npm run test` run offline
@@ -136,6 +147,12 @@ export interface GithubConfig {
    * when true; absent: the production-only profile.
    */
   npmDevDependencies?: boolean;
+  /**
+   * Opt-in (GRAVEYARD_GITHUB_KIRO_INSPECT=1, requires allowUnpinned and GRAVEYARD_WORKER_AGENTS other than off):
+   * a LIVE Kiro advisory overview of each UNPINNED source inspection, from bounded structured facts only
+   * (inspection-review.ts). Present only when true; absent: off.
+   */
+  kiroInspect?: boolean;
   /** Existing worker-owned directory; one run directory per job is created inside it. */
   runsRoot: string;
   gitImage: string;
@@ -359,6 +376,21 @@ function loadGithubConfig(
   else if (devRaw !== undefined && devRaw !== "0") problems.push(`${NPM_DEV_DEPENDENCIES_VAR} must be exactly 1 or 0`);
   if (npmDevDependencies && !npmScripts) problems.push(`${NPM_DEV_DEPENDENCIES_VAR}=1 requires ${NPM_SCRIPTS_VAR}=1`);
 
+  // The Kiro review of unpinned inspections is opt-in, exactly "1", and needs unpinned intake.
+  const kiroRaw = env[KIRO_INSPECT_VAR];
+  let kiroInspect = false;
+  if (kiroRaw === "1") kiroInspect = true;
+  else if (kiroRaw !== undefined && kiroRaw !== "0") problems.push(`${KIRO_INSPECT_VAR} must be exactly 1 or 0`);
+  if (kiroInspect && !allowUnpinned) problems.push(`${KIRO_INSPECT_VAR}=1 requires ${ALLOW_UNPINNED_VAR}=1`);
+  const publicBuildRaw = env[RUN_ELIGIBLE_PUBLIC_VAR];
+  const runEligiblePublic = publicBuildRaw === "1";
+  if (publicBuildRaw !== undefined && publicBuildRaw !== "0" && !runEligiblePublic) {
+    problems.push(`${RUN_ELIGIBLE_PUBLIC_VAR} must be exactly 1 or 0`);
+  }
+  if (runEligiblePublic && (!allowUnpinned || !npmScripts)) {
+    problems.push(`${RUN_ELIGIBLE_PUBLIC_VAR}=1 requires ${ALLOW_UNPINNED_VAR}=1 and ${NPM_SCRIPTS_VAR}=1`);
+  }
+
   // The pin catalog is optional ONLY when unpinned intake is enabled. All other settings stay required.
   const catalogGiven = env["GRAVEYARD_GITHUB_CATALOG"] !== undefined;
   if (!catalogGiven && !allowUnpinned) {
@@ -419,7 +451,13 @@ function loadGithubConfig(
   }
 
   if (problems.length > before || gitEgress === null) return null;
-  return { catalogPath, pins: Object.freeze(pins), runsRoot, gitImage, gitEgress, registryEgress, allowUnpinned, ...(npmScripts ? { npmScripts: true } : {}), ...(npmScripts && npmDevDependencies ? { npmDevDependencies: true } : {}) };
+  return {
+    catalogPath, pins: Object.freeze(pins), runsRoot, gitImage, gitEgress, registryEgress, allowUnpinned,
+    ...(npmScripts ? { npmScripts: true } : {}),
+    ...(npmDevDependencies ? { npmDevDependencies: true } : {}),
+    ...(kiroInspect ? { kiroInspect: true } : {}),
+    ...(runEligiblePublic ? { runEligiblePublic: true } : {}),
+  };
 }
 
 /**
@@ -516,6 +554,10 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env, deps: Con
       ],
       catalog,
     );
+  }
+
+  if (github?.kiroInspect === true && agents === "off") {
+    problems.push(`${KIRO_INSPECT_VAR}=1 requires GRAVEYARD_WORKER_AGENTS to be kiro-v2 or kiro-v3`);
   }
 
   if (problems.length > 0) throw new WorkerConfigError(problems);

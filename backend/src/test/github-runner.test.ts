@@ -25,18 +25,18 @@ import type { ProcessExecutor, ProcessOptions, ProcessResult } from "../docker-s
 import type { CleanupProof, CleanupRequest, RunContext } from "../runner.js";
 import type { ControlledPipelineResult, PipelineRequest } from "../controlled-pipeline.js";
 import type { StageResult as DriverStage } from "../fixture-pipeline-driver.js";
-import type { Diagnosis, PatchProposal } from "../agent-contract.js";
-import type { AgentOutcome, AnalystRequest, FixerRequest } from "../kiro-agent.js";
+import type { Diagnosis, InspectionReview, PatchProposal } from "../agent-contract.js";
+import type { AgentOutcome, AnalystRequest, FixerRequest, InspectionReviewRequest } from "../kiro-agent.js";
 import { OPERATOR_FIXTURE_ID, type RegistryAcquisitionRequest, type RegistryAcquisitionResult } from "../npm-registry-acquisition.js";
 import { MAX_ROOT_FILE_BYTES, analyzeRootFiles, type RootFiles } from "../github-analysis.js";
 import { readRootFiles } from "../github-source.js";
 import { EGRESS_PROXY_LABEL, OperatorEgressGuard } from "../egress-guard.js";
-import { GithubJobRunner, deriveRegistryExecutionId, type GitLike, type NpmScriptsOptions, type RegistryLike } from "../github-runner.js";
+import { GithubJobRunner, deriveRegistryExecutionId, type GitLike, type GithubRunnerOptions, type NpmScriptsOptions, type RegistryLike } from "../github-runner.js";
 import { PipelineJobRunner, REPOSITORY_UNSUPPORTED_REASON, type AgentsLike, type PipelineLike, type SourceFile } from "../pipeline-runner.js";
 import { WorkerConfigError, loadWorkerConfig, parsePins } from "../worker-config.js";
 import { composeWorker } from "../worker-compose.js";
 import { operatorDoc, textsOf } from "./operator-fixture-helpers.js";
-import { auditStaticSite, parseSiteTree, type StaticSiteRead } from "../static-site-audit.js";
+import { auditStaticSite, findSubdirectoryHints, parseSiteTree, type StaticSiteRead } from "../static-site-audit.js";
 import type { SnapshotOutcome } from "../npm-scripts-snapshot.js";
 
 const REPO = "https://github.com/o/r";
@@ -208,6 +208,9 @@ function makeRig(opts: {
   cleanupExecution?: (id: string) => Promise<CleanupProof>;
   /** Enables npm-scripts mode on the runner. */
   npmScripts?: NpmScriptsOptions;
+  /** Enables the optional Kiro review of unpinned inspections. */
+  describeInspection?: GithubRunnerOptions["describeInspection"];
+  pinnedEvaluator?: NonNullable<GithubRunnerOptions["pinnedEvaluator"]>;
 } = {}): Rig {
   const runsRoot = join(tmp, "runs");
   mkdirSync(runsRoot, { recursive: true });
@@ -281,12 +284,43 @@ function makeRig(opts: {
     },
     cleanupExecution,
     ...(opts.agents === undefined ? {} : { agents: opts.agents }),
+    ...(opts.describeInspection === undefined ? {} : { describeInspection: opts.describeInspection }),
+    ...(opts.pinnedEvaluator === undefined ? {} : { pinnedEvaluator: opts.pinnedEvaluator }),
   });
   const worker = new JobWorker({ db, workerId: "w-test", runner });
   return { db, worker, runner, git, registry, pipeline, fixturePipeline, makePipelineCalls, runsRoot, seenDuringRun };
 }
 
 const newJob = (url: string = REPO): string => createJob(db, { repoUrl: url, rawToken: generateRawToken() }).jobId;
+
+it("dispatches a local evaluator only for its exact operator pin", async () => {
+  let calls = 0;
+  const pilot: NonNullable<GithubRunnerOptions["pinnedEvaluator"]> = {
+    repoUrl: REPO,
+    commit: COMMIT,
+    runner: {
+      run: async (ctx) => {
+        calls += 1;
+        assert.equal(ctx.repoUrl, REPO);
+        assert.ok(ctx.report?.result({ verdict: "verified" }));
+        return { kind: "completed" };
+      },
+      cleanup: async (req) => ({ confirmed: true, executionId: req.executionId, evidence: "test seam" }),
+    },
+  };
+  const exact = makeRig({ pinnedEvaluator: pilot });
+  const exactId = newJob(REPO);
+  assert.deepEqual(await exact.worker.runOnce(), { kind: "finished", jobId: exactId, outcome: "completed" });
+  assert.equal(calls, 1);
+  assert.equal(exact.git.requests.length, 0);
+
+  const noPin = makeRig({ pinnedEvaluator: pilot, pins: new Map(), allowUnpinned: true });
+  noPin.git.script = () => ({ ...acquired(), resolvedFromHead: true });
+  newJob(REPO);
+  await noPin.worker.runOnce();
+  assert.equal(calls, 1);
+  assert.equal(noPin.git.requests[0]?.resolveHead, true);
+});
 
 function row(id: string): Record<string, unknown> {
   return db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as Record<string, unknown>;
@@ -638,6 +672,278 @@ describe("GithubJobRunner through JobWorker: static site audit", () => {
     await rig.worker.runOnce();
     assert.equal(row(id)["status"], "failed");
     assert.equal(resultOf(id), null);
+  });
+});
+
+describe("GithubJobRunner through JobWorker: static site classification of an unpinned inspection", () => {
+  const OTHER = "https://github.com/someone/else";
+  const noPackage: RootFiles = { packageJson: null, packageLock: null, buildMjs: null, testMjs: null, unusable: [] };
+  const headAcquired = (): AcquisitionResult => ({ ...acquired(), resolvedFromHead: true }) as AcquisitionResult;
+  const audited = (): StaticSiteRead => ({
+    kind: "audited",
+    audit: auditStaticSite(
+      parseSiteTree(`100644 blob ${"1".repeat(40)} 10\tindex.html\0`),
+      [{ path: "index.html", kind: "html", text: '<img src="gone.png">' }],
+      [],
+      { html: 1, css: 0 },
+    ),
+  });
+  const rigWith = (read: ((info: HandoffInfo) => Promise<StaticSiteRead>) | undefined, files: RootFiles = noPackage): Rig => {
+    const rig = makeRig({ allowUnpinned: true, files, ...(read === undefined ? {} : { readStaticSite: read }) });
+    rig.git.script = headAcquired;
+    return rig;
+  };
+
+  it("records a static-site classification with concise findings and runs nothing", async () => {
+    let calls = 0;
+    const rig = rigWith(() => { calls += 1; return Promise.resolve(audited()); });
+    const id = newJob(OTHER);
+    assert.deepEqual(await rig.worker.runOnce(), { kind: "finished", jobId: id, outcome: "completed" });
+    assert.equal(calls, 1);
+    const result = resultOf(id) as Record<string, unknown>;
+    assert.equal(result["verdict"], "source-inspected");
+    assert.equal(result["executed"], false);
+    assert.deepEqual(result["classification"], { kind: "static-site", entry: "index.html", scope: "partial-reference-audit" });
+    const site = result["staticSite"] as { findings: Array<{ code: string }>; problemCount: number };
+    assert.deepEqual(site.findings.map((f) => f.code), ["static-site-scope", "missing-local-asset"]);
+    assert.equal(site.problemCount, 1);
+    assert.ok((result["notes"] as string[]).some((n) => /classified as a static site/.test(n)));
+    assert.equal(rig.registry?.requests.length, 0);
+    assert.equal(rig.pipeline.requests.length, 0);
+    assert.deepEqual(readdirSync(rig.runsRoot), []);
+  });
+
+  it("says only the root was checked when nothing is recognized, with a subdirectory hint only from listing evidence", async () => {
+    const hinted = rigWith(() => Promise.resolve<StaticSiteRead>({ kind: "not-static-site", subdirectories: [{ path: "web/package.json", file: "package.json" }] }));
+    const hintedId = newJob(OTHER);
+    await hinted.worker.runOnce();
+    const r1 = resultOf(hintedId) as Record<string, unknown>;
+    assert.deepEqual(r1["classification"], {
+      kind: "not-recognized",
+      scope: "repository-root-only",
+      subdirectoryHints: [{ path: "web/package.json", file: "package.json" }],
+    });
+    assert.ok((r1["notes"] as string[]).some((n) => /Only the repository root was checked/.test(n) && /web\/package\.json/.test(n)));
+
+    const bare = rigWith(() => Promise.resolve<StaticSiteRead>({ kind: "not-static-site" }));
+    const bareId = newJob(OTHER);
+    await bare.worker.runOnce();
+    const r2 = resultOf(bareId) as Record<string, unknown>;
+    assert.deepEqual(r2["classification"], { kind: "not-recognized", scope: "repository-root-only" });
+    assert.ok(!(r2["notes"] as string[]).some((n) => /subdirectory/.test(n)));
+  });
+
+  it("is unchanged without the seam, or when a package.json exists or is unusable", async () => {
+    let calls = 0;
+    const read = (): Promise<StaticSiteRead> => { calls += 1; return Promise.resolve(audited()); };
+    const without = rigWith(undefined);
+    const withoutId = newJob(OTHER);
+    await without.worker.runOnce();
+    assert.equal((resultOf(withoutId) as Record<string, unknown>)["classification"], undefined);
+
+    const present = rigWith(read, supportedFiles());
+    const presentId = newJob(OTHER);
+    await present.worker.runOnce();
+    const unusable = rigWith(read, { ...noPackage, unusable: ["package.json"] });
+    newJob(OTHER);
+    await unusable.worker.runOnce();
+    assert.equal(calls, 0);
+    const result = resultOf(presentId) as Record<string, unknown>;
+    assert.equal(result["verdict"], "source-inspected");
+    assert.equal(result["classification"], undefined);
+  });
+
+  it("fails the job as infrastructure when the read fails, with no result", async () => {
+    const rig = rigWith(() => Promise.reject(new Error("a git read failed")));
+    const id = newJob(OTHER);
+    await rig.worker.runOnce();
+    assert.equal(row(id)["status"], "failed");
+    assert.equal(resultOf(id), null);
+  });
+
+  it("findSubdirectoryHints only reports manifest-like files one or two levels down, never under node_modules or dot directories", () => {
+    const line = (p: string): string => `100644 blob ${"1".repeat(40)} 5\t${p}\0`;
+    const tree = parseSiteTree(
+      ["README.md", "web/package.json", "docs/site/index.html", "node_modules/x/package.json", ".github/index.html", "a/b/c/package.json"].map(line).join(""),
+    );
+    assert.deepEqual(findSubdirectoryHints(tree), [
+      { path: "docs/site/index.html", file: "index.html" },
+      { path: "web/package.json", file: "package.json" },
+    ]);
+  });
+});
+
+describe("GithubJobRunner: optional Kiro review of an unpinned inspection", () => {
+  const OTHER = "https://github.com/someone/else";
+  const noPackage: RootFiles = { packageJson: null, packageLock: null, buildMjs: null, testMjs: null, unusable: [] };
+  const RAW_MARKER = "RAW_FILE_MARKER_DO_NOT_SEND";
+  const tracewise: RootFiles = {
+    packageJson: JSON.stringify({
+      name: "tracewise",
+      version: "1.0.0",
+      scripts: { build: "tsc -p .", test: "vitest run", postinstall: "node scripts/setup.js" },
+      dependencies: { a: "1.0.0" },
+    }),
+    packageLock: null,
+    buildMjs: `const x = "${RAW_MARKER}";\n`,
+    testMjs: null,
+    unusable: [],
+  };
+  const audited = (): StaticSiteRead => ({
+    kind: "audited",
+    audit: auditStaticSite(
+      parseSiteTree(`100644 blob ${"1".repeat(40)} 10\tindex.html\0`),
+      [{ path: "index.html", kind: "html", text: `<img src="gone.png"><!-- ${RAW_MARKER} -->` }],
+      [],
+      { html: 1, css: 0 },
+    ),
+  });
+  const okReview = (): AgentOutcome<InspectionReview> => ({
+    status: "ok",
+    role: "inspector",
+    value: { overview: "A small static site.", nextChecks: ["Open index.html in a browser."] },
+  });
+  const rigWith = (
+    review: GithubRunnerOptions["describeInspection"] | undefined,
+    files: RootFiles,
+    read?: () => Promise<StaticSiteRead>,
+  ): Rig => {
+    const rig = makeRig({
+      allowUnpinned: true,
+      files,
+      ...(review === undefined ? {} : { describeInspection: review }),
+      ...(read === undefined ? {} : { readStaticSite: read }),
+    });
+    rig.git.script = () => ({ ...acquired(), resolvedFromHead: true }) as AcquisitionResult;
+    return rig;
+  };
+  const summaryOf = (r: Record<string, unknown>): { checks: Record<string, { status: string; reason: string }>; kind: string } =>
+    r["projectSummary"] as { checks: Record<string, { status: string; reason: string }>; kind: string };
+
+  it("sends structured facts once after acquisition, shows a diagnosing stage, and stores the review next to the deterministic summary", async () => {
+    const calls: InspectionReviewRequest[] = [];
+    const rig = rigWith((req) => { calls.push(req); return Promise.resolve(okReview()); }, noPackage, () => Promise.resolve(audited()));
+    const id = newJob(OTHER);
+    assert.deepEqual(await rig.worker.runOnce(), { kind: "finished", jobId: id, outcome: "completed" });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.signal?.aborted, false);
+    const evidence = calls[0]?.evidence ?? [];
+    assert.equal(evidence.length, 1);
+    const text = (evidence[0] as { text: string }).text;
+    const sent = JSON.parse(text) as { nothingWasRun: boolean; facts: { kind: string; staticSite: { referencesMissing: number } } };
+    assert.equal(sent.nothingWasRun, true);
+    assert.equal(sent.facts.kind, "static-site");
+    assert.equal(sent.facts.staticSite.referencesMissing, 1);
+    assert.ok(!text.includes(RAW_MARKER), "no raw repository text is sent");
+    assert.ok(!text.includes("<img"), "no raw HTML is sent");
+
+    const stages = stageNames(id);
+    assert.ok(stages.indexOf("diagnosing") > stages.indexOf("analyzing"), `stages: ${JSON.stringify(stages)}`);
+
+    const result = resultOf(id) as Record<string, unknown>;
+    assert.equal(result["verdict"], "source-inspected");
+    assert.equal(result["executed"], false);
+    assert.deepEqual(result["kiroReview"], {
+      status: "ok",
+      modelAuthored: true,
+      advisory: true,
+      overview: "A small static site.",
+      nextChecks: ["Open index.html in a browser."],
+    });
+    const s = summaryOf(result);
+    assert.equal(s.kind, "static-site");
+    for (const name of ["install", "build", "test"]) assert.equal(s.checks[name]?.status, "skipped", name);
+    assert.match(s.checks["install"]?.reason ?? "", /no package\.json/);
+    assert.equal(s.checks["browser"]?.status, "pending");
+    assert.match(JSON.stringify(result["notes"]), /Only bounded structured facts/);
+    assert.equal(rig.pipeline.requests.length, 0);
+    assert.equal(rig.registry?.requests.length, 0);
+  });
+
+  it("reports declared npm commands and the unapproved pin without running anything, and never sends raw files", async () => {
+    const calls: InspectionReviewRequest[] = [];
+    const rig = rigWith((req) => { calls.push(req); return Promise.resolve(okReview()); }, tracewise);
+    const id = newJob(OTHER);
+    await rig.worker.runOnce();
+    const result = resultOf(id) as Record<string, unknown>;
+    const s = summaryOf(result);
+    assert.equal(s.kind, "npm-project");
+    assert.match(s.checks["build"]?.reason ?? "", /npm run build` = `tsc -p \.`/);
+    assert.match(s.checks["test"]?.reason ?? "", /npm run test` = `vitest run`/);
+    assert.match(s.checks["install"]?.reason ?? "", /postinstall = `node scripts\/setup\.js`/);
+    assert.match(s.checks["install"]?.reason ?? "", /not approved/);
+    assert.match(s.checks["install"]?.reason ?? "", /aaaaaaaaaaaa/);
+    for (const name of ["install", "build", "test"]) assert.equal(s.checks[name]?.status, "skipped", name);
+    assert.equal(s.checks["browser"], null);
+
+    const text = (calls[0]?.evidence[0] as { text: string }).text;
+    assert.ok(text.includes("vitest run") && text.includes("postinstall"));
+    assert.ok(!text.includes(RAW_MARKER));
+    assert.equal(result["executed"], false);
+    assert.equal(rig.pipeline.requests.length, 0);
+  });
+
+  const fallbacks: Array<[string, AgentOutcome<InspectionReview>]> = [
+    ["timed-out", { status: "timed-out", role: "inspector", code: "timed-out", detail: "no result" }],
+    ["rejected", { status: "rejected", role: "inspector", code: "schema-violation", detail: "bad" }],
+    ["no-result", { status: "no-result", role: "inspector", code: "no-review", detail: "unknown" }],
+    ["unavailable", { status: "unavailable", role: "inspector", code: "spawn-failed", detail: "no kiro-cli" }],
+  ];
+  for (const [name, outcome] of fallbacks) {
+    it(`a ${name} review is recorded as a fallback and the job still completes with the summary`, async () => {
+      const rig = rigWith(() => Promise.resolve(outcome), tracewise);
+      const id = newJob(OTHER);
+      assert.deepEqual(await rig.worker.runOnce(), { kind: "finished", jobId: id, outcome: "completed" });
+      const result = resultOf(id) as Record<string, unknown>;
+      const review = result["kiroReview"] as Record<string, unknown>;
+      assert.equal(review["status"], name);
+      assert.equal(review["modelAuthored"], false);
+      assert.equal(review["overview"], undefined);
+      assert.match(String(review["reason"]), /not available/);
+      assert.ok(summaryOf(result).checks["build"]);
+      assert.equal(result["verdict"], "source-inspected");
+    });
+  }
+
+  it("a throwing review call is a fallback, not a failed job", async () => {
+    const rig = rigWith(() => Promise.reject(new Error("boom")), tracewise);
+    const id = newJob(OTHER);
+    assert.deepEqual(await rig.worker.runOnce(), { kind: "finished", jobId: id, outcome: "completed" });
+    const review = (resultOf(id) as Record<string, unknown>)["kiroReview"] as Record<string, unknown>;
+    assert.equal(review["status"], "unavailable");
+    assert.equal(review["modelAuthored"], false);
+  });
+
+  it("without the seam there is no review, no diagnosing stage and no model-related claim, but the summary is still stored", async () => {
+    const rig = rigWith(undefined, tracewise);
+    const id = newJob(OTHER);
+    await rig.worker.runOnce();
+    const result = resultOf(id) as Record<string, unknown>;
+    assert.equal(result["kiroReview"], undefined);
+    assert.ok(!stageNames(id).includes("diagnosing"));
+    assert.ok(summaryOf(result).checks["install"]);
+    assert.match(JSON.stringify(result["notes"]), /no source was sent to a model/);
+  });
+
+  it("does not call Kiro when source policy rejected the repository", async () => {
+    let calls = 0;
+    const rig = rigWith(() => { calls += 1; return Promise.resolve(okReview()); }, tracewise);
+    rig.git.script = (req) => ({ kind: "source-rejected", reason: "too many files", cleanup: okProof(req.executionId) }) as unknown as AcquisitionResult;
+    const id = newJob(OTHER);
+    await rig.worker.runOnce();
+    assert.equal(calls, 0);
+    const result = resultOf(id) as Record<string, unknown>;
+    assert.equal(summaryOf(result).kind, "source-rejected");
+    assert.equal(result["kiroReview"], undefined);
+  });
+
+  it("never reviews a pinned job", async () => {
+    let calls = 0;
+    const rig = makeRig({ describeInspection: () => { calls += 1; return Promise.resolve(okReview()); } });
+    newJob(REPO);
+    await rig.worker.runOnce();
+    assert.equal(calls, 0);
   });
 });
 
@@ -1023,6 +1329,18 @@ describe("GitHub worker configuration", () => {
     for (const bad of ["true", "yes", " 1", "1 ", "2", ""]) {
       assert.ok(has(problemsOf(() => loadWorkerConfig(full({ GRAVEYARD_GITHUB_ALLOW_UNPINNED: bad }), deps())), "GRAVEYARD_GITHUB_ALLOW_UNPINNED"), JSON.stringify(bad));
     }
+  });
+
+  it("enables GRAVEYARD_GITHUB_KIRO_INSPECT only as exactly 1, with unpinned intake and agents", () => {
+    const on = loadWorkerConfig(full({ GRAVEYARD_GITHUB_ALLOW_UNPINNED: "1", GRAVEYARD_GITHUB_KIRO_INSPECT: "1", GRAVEYARD_WORKER_AGENTS: "kiro-v2" }), deps());
+    assert.equal(on.github?.kiroInspect, true);
+    assert.equal(loadWorkerConfig(full(), deps()).github?.kiroInspect, undefined);
+    assert.equal(loadWorkerConfig(full({ GRAVEYARD_GITHUB_KIRO_INSPECT: "0" }), deps()).github?.kiroInspect, undefined);
+    for (const bad of ["true", " 1", "2", ""]) {
+      assert.ok(has(problemsOf(() => loadWorkerConfig(full({ GRAVEYARD_GITHUB_KIRO_INSPECT: bad }), deps())), "GRAVEYARD_GITHUB_KIRO_INSPECT"), JSON.stringify(bad));
+    }
+    assert.ok(has(problemsOf(() => loadWorkerConfig(full({ GRAVEYARD_GITHUB_KIRO_INSPECT: "1", GRAVEYARD_WORKER_AGENTS: "kiro-v2" }), deps())), "requires GRAVEYARD_GITHUB_ALLOW_UNPINNED=1"));
+    assert.ok(has(problemsOf(() => loadWorkerConfig(full({ GRAVEYARD_GITHUB_ALLOW_UNPINNED: "1", GRAVEYARD_GITHUB_KIRO_INSPECT: "1" }), deps())), "requires GRAVEYARD_WORKER_AGENTS"));
   });
 
   it("refuses a missing runs root and missing egress settings", () => {

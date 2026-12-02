@@ -49,6 +49,7 @@ export type RejectCode =
   | "schema-violation"
   | "unknown-diagnosis"
   | "no-patch"
+  | "no-review"
   | "unknown-evidence-ref"
   | "path-not-in-evidence"
   | "unsafe-path"
@@ -351,6 +352,62 @@ export function validateDiagnosis(raw: unknown, ctx: DiagnosisContext): Validati
     ok: true,
     value: { category: category as DiagnosisCategory, summary, rootCause, confidence, evidenceRefs: refs, affectedFiles: files },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Inspector review (advisory overview of an unpinned source inspection)
+// ---------------------------------------------------------------------------
+
+export const INSPECTION_REVIEW_LIMITS = Object.freeze({
+  maxOverviewChars: 600,
+  maxNextChecks: 5,
+  maxNextCheckChars: 200,
+});
+
+export interface InspectionReview {
+  overview: string;
+  nextChecks: string[];
+}
+
+/**
+ * Past-tense statements that claim a command was run or had an outcome. The inspection runs nothing,
+ * so such a claim can only be invented. Best effort (a model can still phrase an untrue claim in
+ * another way); it complements the fixed prompt and the UI labelling, it does not replace them.
+ */
+const OBSERVED_CLAIM_RE =
+  /\b(?:build|builds|test|tests|install|installation|run|runs|compile|compilation)\s+(?:has\s+|have\s+|was\s+|were\s+|had\s+)?(?:failed|passed|succeeded|crashed|errored|broke|broken)\b|\b(?:was|were|has been|have been|had been)\s+(?:run|executed|built|installed|tested|compiled)\b|\bwe\s+(?:ran|executed|built|installed|tested)\b|\bI\s+(?:ran|executed|built|installed|tested)\b/i;
+
+/**
+ * Validates the Inspector's advisory output: `{schemaVersion:1, role:"inspector", verdict:"overview",
+ * overview, nextChecks}` or `verdict:"unknown"` (reported as code "no-review", never as an overview).
+ * Closed keys, bounded plain text, at most five unique next checks, and no claim of an observed run.
+ */
+export function validateInspectionReview(raw: unknown): Validation<InspectionReview> {
+  const o = plain(raw);
+  if (o === null) return fail("schema-violation", "review is not a plain object");
+  if (o["schemaVersion"] !== SCHEMA_VERSION || o["role"] !== "inspector") return fail("schema-violation", "wrong schemaVersion or role");
+  if (o["verdict"] === "unknown") {
+    if (!exactKeys(o, ["schemaVersion", "role", "verdict"], ["reason"])) return fail("schema-violation", "unexpected keys in unknown verdict");
+    return fail("no-review", "inspector reported no supported overview");
+  }
+  if (o["verdict"] !== "overview") return fail("schema-violation", "verdict must be overview or unknown");
+  if (!exactKeys(o, ["schemaVersion", "role", "verdict", "overview", "nextChecks"])) return fail("schema-violation", "missing or unexpected keys");
+  const overview = boundedString(o["overview"], INSPECTION_REVIEW_LIMITS.maxOverviewChars);
+  if (overview === null) return fail("schema-violation", "bad overview");
+  const list = stringArray(o["nextChecks"], INSPECTION_REVIEW_LIMITS.maxNextChecks, 0);
+  if (list === null) return fail("schema-violation", "nextChecks must be up to 5 unique strings");
+  const nextChecks: string[] = [];
+  for (const item of list) {
+    const t = boundedString(item, INSPECTION_REVIEW_LIMITS.maxNextCheckChars);
+    if (t === null) return fail("schema-violation", "bad nextChecks item");
+    nextChecks.push(t);
+  }
+  const claimText = (text: string): string => text
+    .replace(/\b(?:nothing|none|no commands?|no code|no tests?|no builds?|no scripts?|no dependencies|no software)\s+(?=(?:was|were|has been|have been|had been)\b)(?:was|were|has been|have been|had been)\s+/gi, "");
+  if ([overview, ...nextChecks].some((t) => OBSERVED_CLAIM_RE.test(claimText(t)))) {
+    return fail("schema-violation", "review claims an observed run; nothing was run");
+  }
+  return { ok: true, value: { overview, nextChecks } };
 }
 
 // ---------------------------------------------------------------------------
