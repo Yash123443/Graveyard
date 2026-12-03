@@ -17,10 +17,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // Keep the app shell small and allow the renderer/runtime to download
-        // in parallel and remain cached between visits.
+        // Share React between routes. The 3D dependencies follow the lazy intro import.
         manualChunks: {
-          'three-runtime': ['three', '@react-three/fiber', '@react-three/drei'],
+          'react-runtime': ['react', 'react-dom/client'],
           animation: ['gsap'],
         },
       },

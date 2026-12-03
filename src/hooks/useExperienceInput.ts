@@ -8,7 +8,12 @@ import { unlockAudio } from '../audio/audioManager'
  */
 export function useExperienceInput() {
   useEffect(() => {
-    const gesture = () => unlockAudio()
+    const gesture = (event: Event) => {
+      // The sound button handles its own click. Unlocking on pointerdown here
+      // would change its state before the matching click reaches React.
+      if (event.target instanceof Element && event.target.closest('.audio-control')) return
+      unlockAudio()
+    }
     let dragging = false
     let dragX = 0
     let dragY = 0
@@ -109,7 +114,6 @@ export function useExperienceInput() {
       lastY = y
       lastX = x
     }
-    const onTouchEnd = () => unlockAudio()
 
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return
@@ -131,7 +135,7 @@ export function useExperienceInput() {
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('touchstart', onTouchStart, { passive: true })
     window.addEventListener('touchmove', onTouchMove, { passive: false })
-    window.addEventListener('touchend', onTouchEnd)
+    window.addEventListener('touchend', gesture)
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerdown', gesture)
     window.addEventListener('pointerdown', onPointerDown)
@@ -145,7 +149,7 @@ export function useExperienceInput() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('touchstart', onTouchStart)
       window.removeEventListener('touchmove', onTouchMove)
-      window.removeEventListener('touchend', onTouchEnd)
+      window.removeEventListener('touchend', gesture)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerdown', gesture)
       window.removeEventListener('pointerdown', onPointerDown)

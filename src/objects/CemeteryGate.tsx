@@ -1,6 +1,7 @@
-import { useFrame } from '@react-three/fiber'
+import { useFrame, type ThreeElements } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { seq, smoothstep } from '../animations/sequence'
 import { createRustTextures, createStoneTextures } from '../utils/proceduralTextures'
 
@@ -82,6 +83,54 @@ function useGateMaterials() {
 }
 
 type Mats = ReturnType<typeof useGateMaterials>
+
+/** Batch in pivot-local space so each hinge, mirrored fence and swinging chain stays independent. */
+function GateBatch({ children, ...transform }: Pick<ThreeElements['group'], 'children' | 'position' | 'rotation' | 'scale'>) {
+  const ref = useRef<THREE.Group>(null)
+  useLayoutEffect(() => {
+    const root = ref.current
+    if (!root) return
+    root.updateWorldMatrix(true, true)
+    const inverse = root.matrixWorld.clone().invert()
+    const buckets = new Map<string, THREE.Mesh[]>()
+    function visit(node: THREE.Object3D) {
+      if (!node.visible || node.userData.gateJoint || node.userData.gateBatch || node instanceof THREE.InstancedMesh) return
+      if (node instanceof THREE.Mesh && !Array.isArray(node.material)) {
+        const key = [node.material.uuid, node.castShadow, node.receiveShadow].join('/')
+        const bucket = buckets.get(key)
+        if (bucket) bucket.push(node)
+        else buckets.set(key, [node])
+      }
+      node.children.forEach(visit)
+    }
+    root.children.forEach(visit)
+    const hidden: THREE.Mesh[] = []
+    const batches: THREE.Mesh[] = []
+    for (const meshes of buckets.values()) {
+      if (meshes.length < 2) continue
+      const parts = meshes.map(mesh => {
+        const relativeTransform = new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld)
+        return mesh.geometry.clone().applyMatrix4(relativeTransform)
+      })
+      const geometry = mergeGeometries(parts, false)
+      parts.forEach(part => part.dispose())
+      if (!geometry) continue
+      geometry.computeBoundingSphere()
+      const first = meshes[0]
+      const batch = new THREE.Mesh(geometry, first.material)
+      batch.castShadow = first.castShadow
+      batch.receiveShadow = first.receiveShadow
+      root.add(batch)
+      batches.push(batch)
+      meshes.forEach(mesh => { mesh.visible = false; hidden.push(mesh) })
+    }
+    return () => {
+      hidden.forEach(mesh => { mesh.visible = true })
+      batches.forEach(mesh => { root.remove(mesh); mesh.geometry.dispose() })
+    }
+  }, [])
+  return <group {...transform} ref={ref} userData={{ gateBatch: true }}>{children}</group>
+}
 
 /* ------------------------------------------------------------------ */
 /*  Instanced railings: bars, finials, collars                         */
@@ -207,7 +256,7 @@ function GateLeaf({ side, mats }: { side: 'left' | 'right'; mats: Mats }) {
 
   return (
     <group ref={hinge} position={[-dir * HINGE_X, 0, GATE_Z]}>
-      <group scale={[dir, 1, 1]}>
+      <GateBatch scale={[dir, 1, 1]}>
         {/* frame: stiles + rails */}
         <mesh position={[0.1, (LEAF_BOTTOM + LEAF_TOP) / 2 + 0.05, 0]} material={mats.heavy} castShadow>
           <boxGeometry args={[0.2, LEAF_TOP - LEAF_BOTTOM + 0.15, 0.2]} />
@@ -279,20 +328,22 @@ function GateLeaf({ side, mats }: { side: 'left' | 'right'; mats: Mats }) {
             <mesh material={mats.heavy} castShadow>
               <boxGeometry args={[0.3, 0.24, 0.08]} />
             </mesh>
-            <group ref={chain} position={[0.02, -0.14, 0.06]}>
-              {Array.from({ length: 9 }, (_, i) => (
-                <mesh key={i} position={[0, -0.13 - i * 0.14, 0]} rotation={[i % 2 ? 0 : Math.PI / 2, 0, 0]} material={mats.heavy} castShadow>
-                  <torusGeometry args={[0.07, 0.022, 6, 12]} />
-                </mesh>
-              ))}
-              <group position={[0, -1.55, 0]}>
-                <mesh material={mats.heavy} castShadow>
-                  <boxGeometry args={[0.28, 0.32, 0.14]} />
-                </mesh>
-                <mesh position={[0, 0.24, 0]} material={mats.heavy} castShadow>
-                  <torusGeometry args={[0.1, 0.03, 6, 14, Math.PI]} />
-                </mesh>
-              </group>
+            <group ref={chain} userData={{ gateJoint: true }} position={[0.02, -0.14, 0.06]}>
+              <GateBatch>
+                {Array.from({ length: 9 }, (_, i) => (
+                  <mesh key={i} position={[0, -0.13 - i * 0.14, 0]} rotation={[i % 2 ? 0 : Math.PI / 2, 0, 0]} material={mats.heavy} castShadow>
+                    <torusGeometry args={[0.07, 0.022, 6, 12]} />
+                  </mesh>
+                ))}
+                <group position={[0, -1.55, 0]}>
+                  <mesh material={mats.heavy} castShadow>
+                    <boxGeometry args={[0.28, 0.32, 0.14]} />
+                  </mesh>
+                  <mesh position={[0, 0.24, 0]} material={mats.heavy} castShadow>
+                    <torusGeometry args={[0.1, 0.03, 6, 14, Math.PI]} />
+                  </mesh>
+                </group>
+              </GateBatch>
             </group>
           </group>
         ) : (
@@ -300,7 +351,7 @@ function GateLeaf({ side, mats }: { side: 'left' | 'right'; mats: Mats }) {
             <boxGeometry args={[0.34, 0.5, 0.1]} />
           </mesh>
         )}
-      </group>
+      </GateBatch>
     </group>
   )
 }
@@ -311,7 +362,7 @@ function GateLeaf({ side, mats }: { side: 'left' | 'right'; mats: Mats }) {
 
 function Pillar({ x, mats, lean }: { x: number; mats: Mats; lean: number }) {
   return (
-    <group position={[x, 0, GATE_Z]} rotation={[0, 0, lean]}>
+    <GateBatch position={[x, 0, GATE_Z]} rotation={[0, 0, lean]}>
       <mesh position={[0, 0.5, 0]} material={mats.stoneBlock} castShadow receiveShadow>
         <boxGeometry args={[1.95, 1.0, 1.95]} />
       </mesh>
@@ -332,7 +383,7 @@ function Pillar({ x, mats, lean }: { x: number; mats: Mats; lean: number }) {
       <mesh position={[0, 10.55, 0]} material={mats.stoneBlock} castShadow>
         <sphereGeometry args={[0.3, 16, 12]} />
       </mesh>
-    </group>
+    </GateBatch>
   )
 }
 
@@ -356,7 +407,7 @@ function Overthrow({ mats }: { mats: Mats }) {
   }, [R])
 
   return (
-    <group position={[0, 0, GATE_Z]}>
+    <GateBatch position={[0, 0, GATE_Z]}>
       <mesh position={[0, BEAM_Y, 0]} material={mats.rail} castShadow>
         <boxGeometry args={[R * 2 + 1, 0.28, 0.22]} />
       </mesh>
@@ -382,7 +433,7 @@ function Overthrow({ mats }: { mats: Mats }) {
           <torusGeometry args={[0.38, 0.04, 8, 28]} />
         </mesh>
       ))}
-    </group>
+    </GateBatch>
   )
 }
 
@@ -415,7 +466,7 @@ function BoundaryFence({ side, mats }: { side: 1 | -1; mats: Mats }) {
   const posts = useMemo(() => Array.from({ length: 7 }, (_, i) => START + 0.3 + i * 5.7), [])
 
   return (
-    <group position={[0, 0, GATE_Z]} scale={[side, 1, 1]}>
+    <GateBatch position={[0, 0, GATE_Z]} scale={[side, 1, 1]}>
       <mesh position={[START + LENGTH / 2, 0.25, 0]} material={mats.stoneBlock} castShadow receiveShadow>
         <boxGeometry args={[LENGTH, 0.5, 0.6]} />
       </mesh>
@@ -435,7 +486,7 @@ function BoundaryFence({ side, mats }: { side: 1 | -1; mats: Mats }) {
           </mesh>
         </group>
       ))}
-    </group>
+    </GateBatch>
   )
 }
 

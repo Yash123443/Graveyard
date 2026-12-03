@@ -15,7 +15,7 @@ export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
  * It is deliberately NOT React state: values change every frame and are
  * read inside useFrame / requestAnimationFrame, so nothing re-renders.
  */
-export const seq = {
+const createSequence = () => ({
   /** Scene 1 — each element fades up out of darkness in its own time. */
   reveal: { veil: 1, light: 0, moon: 0, clouds: 0, trees: 0, fog: 0, gate: 0, stars: 0 },
   introDone: false,
@@ -40,14 +40,15 @@ export const seq = {
   exploration: { nearGrave: -1, graveFocus: 0, nearMain: 0, readingSeconds: 0, entered: false, storyProgress: 0, storyStarted: false, obstacles: [] as { x: number; z: number; radius: number }[] },
   ending: {
     started: false,
-    outcome: 'pending' as 'pending' | 'success' | 'failure',
+    outcome: 'pending' as 'pending' | 'invitation' | 'success' | 'failure',
     progress: 0,
     gather: 0,
     cameraBack: 0,
     fogFade: 0,
     moonFade: 0,
   },
-}
+})
+export const seq = createSequence()
 
 if (import.meta.env.DEV) (window as unknown as { __seq: typeof seq; __gsap: typeof gsap }).__seq = seq
 if (import.meta.env.DEV) (window as unknown as { __gsap: typeof gsap }).__gsap = gsap
@@ -56,7 +57,6 @@ let introTimeline: gsap.core.Timeline | null = null
 let gateTween: gsap.core.Tween | null = null
 let gateState: 'closed' | 'opening' | 'open' | 'closing' = 'closed'
 let endingTimeline: gsap.core.Timeline | null = null
-let endingFallback: gsap.core.Tween | null = null
 const introListeners = new Set<() => void>()
 export const onIntroEvent = (fn: () => void) => {
   introListeners.add(fn)
@@ -64,12 +64,20 @@ export const onIntroEvent = (fn: () => void) => {
 }
 
 function playEnding(result: RepairResult | null) {
-  if (!seq.ending.started || seq.ending.outcome !== 'pending') return
+  if (!seq.ending.started || (seq.ending.outcome !== 'pending' && !(result && seq.ending.outcome === 'invitation'))) return
   const success = isVerifiedRepair(result)
-  seq.ending.outcome = success ? 'success' : 'failure'
-  endingFallback?.kill()
+  seq.ending.outcome = result ? (success ? 'success' : 'failure') : 'invitation'
   endingTimeline?.kill()
   const e = seq.ending
+  if (!result) {
+    // Leave enough time for the three seals to land before opening the case file.
+    endingTimeline = gsap.timeline()
+      .to(e, { gather: .7, duration: 1.25, ease: 'sine.out' })
+      .to(e, { progress: 1, duration: 1.4, ease: 'sine.inOut' }, 1.05)
+    fadeAmbience(2.8)
+    return
+  }
+  Object.assign(e, { progress: 0, gather: 0, cameraBack: 0, moonFade: 0, fogFade: 0 })
   fadeAmbience(14)
   endingTimeline = gsap.timeline()
   if (success) {
@@ -97,17 +105,27 @@ function beginEnding() {
   if (seq.ending.started) return
   seq.ending.started = true
   seq.ending.outcome = 'pending'
-  if (getRepairResult()) playEnding(getRepairResult())
-  else {
-    // Give an already-running backend job a short window to publish its result.
-    endingFallback = gsap.delayedCall(4.5, () => playEnding(getRepairResult()))
-  }
+  playEnding(getRepairResult())
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('graveyard:repair-result-accepted', () => {
-    if (seq.ending.started && seq.ending.outcome === 'pending') playEnding(getRepairResult())
+    playEnding(getRepairResult())
   })
+}
+
+/** Each visit starts at the gate. Stop only this tour's timelines and scroll target. */
+export function resetExperience() {
+  if (introTimeline) gsap.killTweensOf(introTimeline)
+  introTimeline?.kill()
+  gateTween?.kill()
+  endingTimeline?.kill()
+  gsap.killTweensOf(seq)
+  introTimeline = null
+  gateTween = null
+  endingTimeline = null
+  gateState = 'closed'
+  Object.assign(seq, createSequence())
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,49 +135,45 @@ if (typeof window !== 'undefined') {
 export function playIntro(dom: { title: HTMLElement | null; tagline: HTMLElement | null; supporting: HTMLElement | null; cue: HTMLElement | null; chrome: HTMLElement | null }) {
   const r = seq.reveal
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  const tl = gsap.timeline({
-    defaults: { ease: 'sine.inOut' },
-    onComplete: () => {
-      seq.introDone = true
-      introListeners.forEach((fn) => fn())
-      if (seq.scrollTarget > 0) glideScroll()
-    },
-  })
+  const tl = gsap.timeline({ defaults: { ease: 'sine.inOut' } })
   introTimeline = tl
 
   // 0. almost total darkness — the veil lifts only a little
-  tl.to(r, { veil: 0.9, duration: 1.2 }, 0)
+  tl.to(r, { veil: 0.68, duration: 0.85 }, 0)
   // 1. the gigantic moon surfaces first
-  tl.to(r, { moon: 1, stars: 1, duration: 5.5, ease: 'power2.inOut' }, 1.0)
-  tl.to(r, { veil: 0.62, duration: 5, ease: 'power1.inOut' }, 1.4)
+  tl.to(r, { moon: 1, stars: 1, duration: 2.8, ease: 'power2.inOut' }, .15)
   // 2. clouds drift into the moonlight
-  tl.to(r, { clouds: 1, duration: 5, ease: 'power1.inOut' }, 3.2)
+  tl.to(r, { clouds: 1, duration: 3.1, ease: 'power1.inOut' }, .5)
   // moonlight begins to touch the world
-  tl.to(r, { light: 1, duration: 8, ease: 'power1.inOut' }, 4.4)
+  tl.to(r, { light: 1, duration: 3.6, ease: 'power1.inOut' }, .7)
   // 3. dead trees emerge as silhouettes
-  tl.to(r, { trees: 1, duration: 4.5, ease: 'power1.inOut' }, 5.6)
+  tl.to(r, { trees: 1, duration: 2.8, ease: 'power1.inOut' }, 1.15)
   // 4. fog crawls across the ground
-  tl.to(r, { fog: 1, duration: 5, ease: 'power1.inOut' }, 7.0)
+  tl.to(r, { fog: 1, duration: 3.2, ease: 'power1.inOut' }, 1.45)
   // 5. the rusted iron gate takes shape
-  tl.to(r, { gate: 1, duration: 4.5, ease: 'power2.inOut' }, 8.6)
-  tl.to(r, { veil: 0, duration: 6, ease: 'power1.inOut' }, 8.0)
+  tl.to(r, { gate: 1, duration: 2.7, ease: 'power2.inOut' }, 1.8)
+  tl.to(r, { veil: 0, duration: 3.2, ease: 'power1.inOut' }, .85)
 
   // typography
-  if (dom.chrome) tl.fromTo(dom.chrome, { opacity: 0 }, { opacity: 1, duration: 2 }, 10.5)
+  if (dom.chrome) tl.fromTo(dom.chrome, { opacity: 0 }, { opacity: 1, duration: 1.2 }, 1)
   if (dom.title) {
     tl.fromTo(
       dom.title,
-      { opacity: 0, letterSpacing: '0.9em', filter: 'blur(14px)' },
-      { opacity: 1, letterSpacing: '0.34em', filter: 'blur(0px)', duration: 3.6, ease: 'power3.out' },
-      10.6,
+      { opacity: 0, letterSpacing: '0.42em' },
+      { opacity: 1, letterSpacing: '0.34em', duration: 1.6, ease: 'power3.out' },
+      .75,
     )
   }
-  if (dom.tagline) tl.fromTo(dom.tagline, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 2.2, ease: 'power2.out' }, 12.4)
-  if (dom.supporting) tl.fromTo(dom.supporting, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 2.4, ease: 'power2.out' }, 13.6)
-  if (dom.cue) tl.fromTo(dom.cue, { opacity: 0 }, { opacity: 1, duration: 2 }, 15.2)
-
-  tl.set({}, {}, 16.2) // pad so onComplete lands after the last fade
-  tl.timeScale(reduced ? 3 : 1.55)
+  if (dom.tagline) tl.fromTo(dom.tagline, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 1.1 }, 1.45)
+  if (dom.supporting) tl.fromTo(dom.supporting, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 1 }, 1.8)
+  if (dom.cue) tl.fromTo(dom.cue, { opacity: 0 }, { opacity: 1, duration: .8 }, 2.25)
+  tl.call(() => {
+    seq.introDone = true
+    introListeners.forEach(fn => fn())
+    if (seq.scrollTarget > 0) glideScroll()
+  }, [], 3.05)
+  tl.timeScale(1.35)
+  if (reduced) tl.progress(1)
   return tl
 }
 
@@ -183,8 +197,8 @@ function openGate() {
   if (gateState === 'opening' || gateState === 'open') return
   gateState = 'opening'
   gateTween?.kill()
-  playGateCreak()
   const duration = Math.min(3.6, Math.max(2.8, getCreakDuration(3)))
+  playGateCreak(duration)
   gateTween = gsap.to(seq, {
     gateOpen: 1,
     duration,

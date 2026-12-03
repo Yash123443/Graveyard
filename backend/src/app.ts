@@ -106,19 +106,11 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   // Routes
   // -------------------------------------------------------------------------
 
-  fastify.get(
-    "/health",
-    {
-      schema: {
-        response: {
-          200: { $ref: "HealthResponse#" },
-        },
-      },
-    },
-    async (_request, _reply) => {
-      return { status: "ok", version: VERSION };
-    },
-  );
+  const healthOptions = { schema: { response: { 200: { $ref: "HealthResponse#" } } } };
+  const health = async () => ({ status: "ok", version: VERSION });
+  for (const path of ["/health", "/api/health"]) {
+    fastify.get(path, healthOptions, health);
+  }
 
   // Job routes plugin — receives the open db instance via options.
   await fastify.register(jobRoutes, { db });

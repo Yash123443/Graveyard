@@ -63,7 +63,7 @@ test("adapter: rejects extra keys, bad role, too many turns, empty question, del
 
 async function setup(chat: ChatResponder | null, max?: number) {
   const db = openDatabase(":memory:");
-  const app = Fastify({ ajv: { customOptions: { coerceTypes: false, removeAdditional: false } } });
+  const app = Fastify({ bodyLimit: 8192, ajv: { customOptions: { coerceTypes: false, removeAdditional: false } } });
   await app.register(jobRoutes, { db, chat, ...(max !== undefined ? { maxConcurrentChats: max } : {}) });
   const token = generateRawToken();
   const { jobId } = createJob(db, { repoUrl: "https://github.com/octocat/Hello-World", rawToken: token });
@@ -90,6 +90,19 @@ test("route: auth, state and validation errors", async () => {
     assert.equal(ok.statusCode, 200);
     assert.deepEqual(ok.json(), { answer: "ok" });
     assert.equal(ok.headers["cache-control"], "no-store");
+  } finally {
+    await s.close();
+  }
+});
+
+test("route: accepts a full multilingual conversation within the character limits", async () => {
+  const s = await setup(async () => ({ status: "ok", role: "chat", value: { known: true, answer: "ok" } }));
+  try {
+    cancelJob(s.db, s.jobId);
+    const text = "\u732b".repeat(1000);
+    const history = Array.from({ length: 4 }, () => ({ role: "user", text }));
+    assert.equal((await s.post(s.jobId, { question: text, history })).statusCode, 200);
+    assert.equal((await s.post(s.jobId, { question: "x".repeat(33 * 1024) })).statusCode, 413);
   } finally {
     await s.close();
   }
@@ -142,6 +155,17 @@ test("route: disabled gives 503 and concurrency limit gives 429", async () => {
     release();
     await s.close();
   }
+});
+
+test("facts: explain repository findings without sending their raw details", () => {
+  const facts = buildChatFacts(presentResult({
+    jobId: "j", status: "completed", stage: "done", attemptCount: 1, maxAttempts: 2, infraError: null,
+    result: { verdict: "unsupported-repository", sourceKind: "github-pinned", analysis: { findings: [
+      { code: "no-test-script", detail: "PRIVATE DETAIL" }, { code: "Bad_Code" }, { code: "static-site-scope" },
+    ] } },
+  }));
+  assert.deepEqual(JSON.parse(facts).findingCodes, ["no-test-script"]);
+  assert.ok(!facts.includes("PRIVATE DETAIL"));
 });
 
 test("facts: whitelist excludes diff text, logs and infrastructure messages", () => {

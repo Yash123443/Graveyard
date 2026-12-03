@@ -22,11 +22,11 @@ cd backend
 pnpm install --ignore-workspace
 ```
 
-### 2. Configure environment
+### 2. Configure environment (optional for the API)
 
 ```powershell
 Copy-Item .env.example .env
-# Edit .env if you need non-default values
+# Only needed to override the API defaults
 ```
 
 No `dotenv` package is needed. Node.js 20.6+ supports `--env-file` natively.
@@ -42,7 +42,7 @@ pnpm build
 
 ```powershell
 pnpm start
-# Equivalent: node --env-file=.env dist/server.js
+# Equivalent: node --env-file-if-exists=.env dist/server.js
 ```
 
 The server prints its bound address via structured JSON logging (pino).  
@@ -70,7 +70,7 @@ in the `persisted reopening` test group, which cleans up its own temp directory.
 
 | Method | Path                    | Auth            | Description                              |
 | ------ | ----------------------- | --------------- | ---------------------------------------- |
-| GET    | `/health`               | None            | Returns `{"status":"ok","version":"0.2.0"}` |
+| GET    | `/health` or `/api/health` | None         | Returns `{"status":"ok","version":"0.2.0"}` |
 | POST   | `/api/jobs`             | None            | Create a job; returns jobId and a one-time token |
 | GET    | `/api/jobs/:id`         | Bearer token    | Fetch job metadata (token required)      |
 | POST   | `/api/jobs/:id/cancel`  | Bearer token    | Cancel a queued job (409 if not queued)  |

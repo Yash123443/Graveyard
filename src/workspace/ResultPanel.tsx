@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { diffFileName, type ResultModel, type StageRow } from './result'
+import DisclosureSummary from './DisclosureSummary'
+import CheckLedger from './CheckLedger'
+import { diffFileName, type ResultModel } from './result'
 
 /** Saves plain text through a client-side Blob. Nothing is uploaded; the URL is revoked right away. */
 function saveTextFile(name: string, text: string): boolean {
@@ -19,64 +21,45 @@ function saveTextFile(name: string, text: string): boolean {
   }
 }
 
-function Stages({ title, rows }: { title: string; rows: StageRow[] }) {
-  if (rows.length === 0) return null
-  return (
-    <div className="ws-substage">
-      <h3>{title}</h3>
-      <ol className="ws-runstages">
-        {rows.map((row) => (
-          <li key={row.stage} className={`ws-runstage ws-runstage--${row.status}`}>
-            <b>{row.stage}</b>
-            <span>{row.status}</span>
-            {row.exitCode !== null && row.exitCode !== 0 && <em>exit {row.exitCode}</em>}
-            {row.durationMs !== null && <small>{Math.round(row.durationMs)} ms</small>}
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
+function Findings({ items, label }: { items: string[]; label: string }) {
+  if (items.length === 0) return null
+  const rest = items.slice(4)
+  return <>
+    <ul className="ws-findings" aria-label={label}>
+      {items.slice(0, 4).map((item, index) => <li key={index}>{item}</li>)}
+    </ul>
+    {rest.length > 0 && <details className="ws-report-details">
+      <DisclosureSummary>{rest.length} more {rest.length === 1 ? 'finding' : 'findings'}</DisclosureSummary>
+      <ul className="ws-findings">{rest.map((item, index) => <li key={index}>{item}</li>)}</ul>
+    </details>}
+  </>
 }
 
 function InspectionReport({ model }: { model: ResultModel }) {
   const project = model.projectSummary
   if (project === null) return null
   const isSite = project.kind === 'static-site'
-  const npmBlocked = project.kind === 'npm-project' && model.inspection?.rootChecksPassed === false
   const siteProblems = model.siteClassification?.problems ?? []
+  const siteCount = model.siteClassification?.problemCount
   const review = model.kiroReview
 
   return (
     <div className="ws-result">
-      <p className="ws-verdict ws-verdict--neutral" role="status">
-        <strong>{isSite ? 'Website files checked' : 'Inspection complete · build and tests skipped'}</strong>
-      </p>
-      <div className="ws-substage">
-        <h3>What happened</h3>
-        <p>{isSite
-          ? 'GRAVEYARD checked that links and images point to files in the repository. The website still needs to be opened and tested in a browser.'
-          : 'GRAVEYARD read the project files. It did not install dependencies, build the project, or run its tests.'}</p>
-        {siteProblems.length > 0 && (
-          <ul className="ws-findings" aria-label="Website issues">
-            {siteProblems.map((problem, index) => <li key={index}>{problem}</li>)}
-          </ul>
-        )}
+      <div className="ws-verdict ws-verdict--neutral" role="status">
+        <p>{project.headline}. {isSite ? 'Browser behavior remains untested.' : 'Build and tests were skipped.'}</p>
       </div>
-      <div className="ws-substage">
-        <h3>{isSite ? 'Why npm tests were skipped' : 'Why the project didn’t run'}</h3>
-        <p>{isSite
-          ? 'This is a static website with no npm build or test command.'
-          : npmBlocked
-            ? 'This project needs an install setup that GRAVEYARD doesn’t support yet. The build and tests depend on that install.'
-            : project.checks[0]?.reason ?? 'This submission used read-only inspection mode.'}</p>
-      </div>
+      {isSite && siteCount != null && <p>{siteCount === 0 ? 'All checked local references resolved.' : `${siteCount} ${siteCount === 1 ? 'issue' : 'issues'} found in the checked local references.`}</p>}
+      <Findings items={siteProblems} label="Website issues" />
+      {project.kind === 'npm-project' && model.inspection?.rootChecksPassed === false && (
+        <p>{model.findings[0] ?? 'The repository did not meet the requirements for an isolated npm build.'}</p>
+      )}
       {review && (
         <div className="ws-substage">
           <h3>Kiro’s explanation</h3>
           <p>{review.status === 'ok' ? review.overview : review.reason}</p>
           {review.nextChecks.length > 0 && (
             <details className="ws-report-details">
-              <summary>What Kiro suggests checking next</summary>
+              <DisclosureSummary>What Kiro suggests checking next</DisclosureSummary>
               <ul className="ws-findings">
                 {review.nextChecks.map((check, index) => <li key={index}>{check}</li>)}
               </ul>
@@ -85,7 +68,7 @@ function InspectionReport({ model }: { model: ResultModel }) {
         </div>
       )}
       <details className="ws-report-details">
-        <summary>Technical details</summary>
+        <DisclosureSummary>Inspection details and skipped checks</DisclosureSummary>
         {model.inspection?.commit && <p className="ws-hint">Commit {model.inspection.commit}</p>}
         <ul className="ws-findings">
           {[...project.details, ...model.findings, ...model.notes].map((detail, index) => <li key={index}>{detail}</li>)}
@@ -98,6 +81,16 @@ function InspectionReport({ model }: { model: ResultModel }) {
       </details>
     </div>
   )
+}
+
+function lostRepositoryConnection(model: ResultModel) {
+  return model.outcome === 'infrastructure-failed'
+    && /network-unavailable: proxy container is not running/i.test(model.infrastructure ?? '')
+}
+
+export function reportHeading(model: ResultModel) {
+  if (model.projectSummary) return model.projectSummary.kind === 'static-site' ? 'Website reference check' : 'Source inspection'
+  return lostRepositoryConnection(model) ? 'Couldn’t reach GitHub' : model.headline
 }
 
 export default function ResultPanel({ model, jobId }: { model: ResultModel; jobId: string }) {
@@ -117,12 +110,32 @@ export default function ResultPanel({ model, jobId }: { model: ResultModel; jobI
 
   return (
     <div className="ws-result">
-      <p className={`ws-verdict ws-verdict--${model.tone}`} role="status">
-        <strong>{model.headline}</strong>
-      </p>
-      <p>{model.summary}</p>
+      <div className="ws-brief">
+        <div className="ws-brief-copy">
+          <div className={`ws-verdict ws-verdict--${model.tone}`} role="status">
+            <p>{lostRepositoryConnection(model) ? 'The connection stopped before the repository could be checked. Start a new investigation to try again.' : model.summary}</p>
+          </div>
+          {model.verified && model.proposal?.files.length === 1 && <p className="case-patch-file">
+            <code>{model.proposal.files[0]}</code>
+            {model.proposal.added != null && <span aria-label={`${model.proposal.added} lines added`}>+{model.proposal.added}</span>}
+            {model.proposal.removed != null && <span aria-label={`${model.proposal.removed} lines removed`}>−{model.proposal.removed}</span>}
+          </p>}
 
-      {model.infrastructure && <p className="ws-hint">{model.infrastructure}</p>}
+          {model.verifiedDiff !== null && (
+            <div className="ws-actions">
+              <button className="ws-button" type="button" onClick={onSave}>Download verified patch <span aria-hidden="true">↓</span></button>
+              {saved && <span className="ws-hint" role="status">Download requested.</span>}
+            </div>
+          )}
+          {saveError && <p className="ws-error" role="alert">{saveError}</p>}
+        </div>
+        <CheckLedger original={model.baselineStages} patched={model.patchedStages} />
+      </div>
+
+      {model.infrastructure && <details className="ws-report-details">
+        <DisclosureSummary>Technical details</DisclosureSummary>
+        <p className="ws-hint">{model.infrastructure}</p>
+      </details>}
       {model.staticAudit && (
         <div className="ws-substage">
           <h3>Static site audit findings <small>read-only</small></h3>
@@ -137,9 +150,7 @@ export default function ResultPanel({ model, jobId }: { model: ResultModel; jobI
                   : 'Issues found'}
                 {model.staticAudit.omitted > 0 && ` (${model.staticAudit.omitted} not listed)`}:
               </p>
-              <ul className="ws-findings" aria-label="Static site audit findings">
-                {model.staticAudit.problems.map((p, i) => <li key={`${i}-${p}`}>{p}</li>)}
-              </ul>
+              <Findings items={model.staticAudit.problems} label="Static site audit findings" />
             </>
           ) : model.staticAudit.total === 0 ? (
             <p className="ws-muted">The audit found no issues within the scope above.</p>
@@ -177,82 +188,58 @@ export default function ResultPanel({ model, jobId }: { model: ResultModel; jobI
                 : `${model.siteClassification.problemCount} ${model.siteClassification.problemCount === 1 ? 'issue' : 'issues'} found within that scope.`}
             </p>
           )}
-          {model.siteClassification.problems.length > 0 && (
-            <ul className="ws-findings" aria-label="Static site findings">
-              {model.siteClassification.problems.map((p, i) => <li key={`${i}-${p}`}>{p}</li>)}
-            </ul>
-          )}
+          <Findings items={model.siteClassification.problems} label="Static site findings" />
           {!model.siteClassification.recognized && model.siteClassification.hints.length > 0 && (
             <p className="ws-hint">The listing shows {model.siteClassification.hints.join(', ')}. The project may live in a subdirectory, which is not inspected.</p>
           )}
         </div>
       )}
       {model.findings.length > 0 && (
-        <ul className="ws-findings" aria-label="Findings">
-          {model.findings.map((f) => <li key={f}>{f}</li>)}
-        </ul>
+        <details className="ws-report-details">
+          <DisclosureSummary>Findings ({model.findings.length})</DisclosureSummary>
+          <ul className="ws-findings" aria-label="Findings">{model.findings.map((f, i) => <li key={i}>{f}</li>)}</ul>
+        </details>
       )}
 
-      <Stages title="Original run (offline, network none)" rows={model.baselineStages} />
-      <Stages title="Patched disposable copy (offline, network none)" rows={model.patchedStages} />
 
       {model.diagnosis && (
-        <div className="ws-substage">
-          <h3>Diagnosis <small>model-authored, not proven</small></h3>
-          <p><b>{model.diagnosis.category}</b> · confidence {model.diagnosis.confidence}</p>
+        <details className="ws-report-details">
+          <DisclosureSummary>Kiro diagnosis</DisclosureSummary>
           <p>{model.diagnosis.summary}</p>
-          <p className="ws-muted">{model.diagnosis.rootCause}</p>
+          {model.diagnosis.rootCause !== model.diagnosis.summary && <p className="ws-muted">{model.diagnosis.rootCause}</p>}
+          <p className="ws-hint">{model.diagnosis.category} · {model.diagnosis.confidence} confidence</p>
           {model.diagnosis.files.length > 0 && <p className="ws-hint">Files: {model.diagnosis.files.join(', ')}</p>}
-        </div>
+        </details>
       )}
 
       {v && (
-        <div className="ws-substage">
-          <h3>Verification <small>measured separately</small></h3>
+        <details className="ws-report-details">
+          <DisclosureSummary>Verification details</DisclosureSummary>
           <dl className="ws-facts">
-            <div><dt>Result</dt><dd>{v.status}{v.reason ? ` (${v.reason})` : ''}</dd></div>
+            <div><dt>Result</dt><dd>{v.status === 'verified' && !model.verified ? 'Unconfirmed' : v.status.replaceAll('-', ' ')}{v.reason ? ` (${v.reason.replaceAll('-', ' ')})` : ''}</dd></div>
             {v.measuredMs !== null && <div><dt>Measured</dt><dd>{(v.measuredMs / 1000).toFixed(1)} s total on the host</dd></div>}
             {v.pipelineMs !== null && <div><dt>Container</dt><dd>{(v.pipelineMs / 1000).toFixed(1)} s</dd></div>}
           </dl>
           {v.detail && <p className="ws-muted">{v.detail}</p>}
-        </div>
+        </details>
       )}
 
       {model.proposal && (
-        <div className="ws-substage">
-          <h3>
-            {model.verified ? 'Verified diff' : 'Patch proposal'}{' '}
-            <small>
-              {model.verified
-                ? 'applied to a disposable copy only'
-                : model.outcome === 'patch-failed-verification'
-                  ? 'verification failed in a disposable copy, not applied'
-                  : 'unverified, not applied'}
-            </small>
-          </h3>
+        <details className="ws-report-details">
+          <DisclosureSummary>{model.verified ? 'Preview verified patch' : 'Preview unverified patch proposal'}</DisclosureSummary>
           {model.proposal.summary && <p>{model.proposal.summary}</p>}
           <p className="ws-hint">
             {model.proposal.files.join(', ')}
             {model.proposal.added !== null && model.proposal.removed !== null && ` · +${model.proposal.added} −${model.proposal.removed}`}
           </p>
           <pre className="ws-diff" tabIndex={0} aria-label="Unified diff">{model.proposal.diff}</pre>
-        </div>
+        </details>
       )}
-
-      {model.verifiedDiff !== null && (
-        <div className="ws-actions">
-          <button className="ws-button" type="button" onClick={onSave}>Save verified diff</button>
-          <span className="ws-hint" role="status">
-            {saved ? 'Saved as plain text.' : 'Plain text. Apply it yourself, then re-run your own tests.'}
-          </span>
-        </div>
-      )}
-      {saveError && <p className="ws-error" role="alert">{saveError}</p>}
-
       {model.notes.length > 0 && (
-        <ul className="ws-notes" aria-label="Notes">
-          {model.notes.map((n) => <li key={n}>{n}</li>)}
-        </ul>
+        <details className="ws-report-details">
+          <DisclosureSummary>Run notes</DisclosureSummary>
+          <ul className="ws-notes">{model.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        </details>
       )}
     </div>
   )

@@ -180,6 +180,7 @@ import { NPM_SCRIPTS_PATCH_CLASS, isBuildEntryName, testCountsAcceptable } from 
 import { deriveRepairExecutionId } from "../npm-scripts-repair.js";
 import { NPM_ACQ_LABEL_ID, npmAcquisitionContainerName } from "../npm-registry-acquisition.js";
 import { ACQ_LABEL_ID, acquisitionContainerName } from "../git-acquisition.js";
+import { createDemoGatewayCheck } from "../demo-gateways.js";
 import { EGRESS_PROXY_LABEL, PROBE_SCRIPT } from "../egress-guard.js";
 import { LABEL_EXECUTION, containerNameFor, spawnExecutor } from "../docker-sandbox.js";
 import {
@@ -626,6 +627,7 @@ test(
       const appDir = resolve(tmpApp);
       if (/[,"'\r\n]/.test(appDir)) throw new FailClosed("temporary directory path is unusable for a bind mount");
 
+      const demoGatewayIds: string[] = [];
       const provision = async (p: {
         host: string; net: string; proxy: string; subnet: string; ip: string; netKey: "net" | "regNet"; proxyKey: "proxy" | "regProxy";
       }): Promise<void> => {
@@ -635,8 +637,9 @@ test(
         if (netInfo[0]?.Internal !== true) throw new FailClosed(`network ${p.net} is not Internal`);
 
         attempted[p.proxyKey] = true;
-        await must(`create proxy container ${p.proxy}`, [
+        const created = await must(`create proxy container ${p.proxy}`, [
           "create", "--name", p.proxy, "--network", p.net, "--ip", p.ip, ...HARDENING, ...labelArgs,
+          ...(DEMO ? ["--restart", "unless-stopped"] : []),
           "--label", `${EGRESS_PROXY_LABEL}=${p.host}`,
           "--mount", `type=bind,source=${appDir},target=/app,readonly`, "--env", `GRAVEYARD_PROXY_BIND=${p.ip}`,
           "--env", `GRAVEYARD_PROXY_TARGET=${p.host}`,
@@ -655,6 +658,11 @@ test(
           if (!listening) await delay(500);
         }
         if (!listening) throw new FailClosed(`proxy ${p.proxy} did not report listening`);
+        if (DEMO) {
+          const id = created.stdout.trim();
+          if (!/^[a-f0-9]{64}$/.test(id)) throw new FailClosed("invalid gateway container ID");
+          demoGatewayIds.push(id);
+        }
       };
 
       const refuses = async (proxy: string, ip: string, authority: string): Promise<void> => {
@@ -776,6 +784,8 @@ test(
       // ---- Browser demo: serve the real UI against this stack and wait. No job is submitted. ----
       if (DEMO) {
         if (demoStopRequested) throw new DemoStop("demo stopped during setup");
+        // Live submissions can arrive hours after the original setup deadline.
+        const ensureGateways = createDemoGatewayCheck(demoGatewayIds, docker);
         const siteRoot = resolve(root, "..");
         try {
           if ((JSON.parse(readFileSync(join(siteRoot, "package.json"), "utf8")) as { name?: unknown }).name !== "graveyard" || !existsSync(join(siteRoot, "vite.config.ts"))) {
@@ -813,22 +823,25 @@ test(
               req.on("end", () => {
                 if (over) { sendJson(res, 413, "Request body too large"); return; }
                 const body = Buffer.concat(chunks).toString("utf8");
-                let repoUrl: unknown;
-                try { repoUrl = (JSON.parse(body) as { repoUrl?: unknown } | null)?.repoUrl; } catch { repoUrl = undefined; }
-                const v = typeof repoUrl === "string" ? validateGithubUrl(repoUrl) : undefined;
-                if (v === undefined || !v.ok) {
+                let payload: Record<string, unknown> | null;
+                try { payload = JSON.parse(body) as Record<string, unknown> | null; } catch { payload = null; }
+                const v = validateGithubUrl(payload?.repoUrl);
+                if (!v.ok || !payload) {
                   sendJson(res, 400, INSPECT_PUBLIC
                     ? "This demo accepts only public GitHub repository URLs of the form https://github.com/<owner>/<repo>."
-                    : "This demo accepts only the fixture URL printed by the launcher.");
+                    : "Choose Use demo repository to load the repository available for this demo.");
                   return;
                 }
-                if (v.url !== targetUrl && (!INSPECT_PUBLIC || v.url === PLACEHOLDER_URL)) {
+                const isPinned = v.url.toLowerCase() === targetUrl.toLowerCase();
+                if (!isPinned && (!INSPECT_PUBLIC || v.url.toLowerCase() === PLACEHOLDER_URL)) {
                   sendJson(res, 400, INSPECT_PUBLIC
                     ? "This URL is reserved by the demo harness and cannot be submitted."
-                    : "This demo accepts only the fixture URL printed by the launcher.");
+                    : "Choose Use demo repository to load the repository available for this demo.");
                   return;
                 }
-                httpCall(apiPort, "POST", "/api/jobs", {}, body).then(
+                // GitHub names are case-insensitive. Keep the worker's exact pinned key and the submitted consent.
+                const forwarded = isPinned ? JSON.stringify({ ...payload, repoUrl: targetUrl }) : body;
+                void ensureGateways().then(() => httpCall(apiPort, "POST", "/api/jobs", {}, forwarded).then(
                   (r) => {
                     if (r.status === 202) {
                       try {
@@ -837,14 +850,14 @@ test(
                       } catch { /* unreadable body: nothing to remember */ }
                     }
                     res.statusCode = r.status;
-                    for (const h of ["content-type", "cache-control"]) {
+                    for (const h of ["content-type", "cache-control", "retry-after"]) {
                       const val = r.headers[h];
                       if (typeof val === "string") res.setHeader(h, val);
                     }
                     res.end(r.body);
                   },
                   () => sendJson(res, 502, "The demo API did not answer"),
-                );
+                ), () => sendJson(res, 503, "The repair service could not reach its repository gateways. Try again shortly."));
               });
             });
           },
@@ -854,6 +867,10 @@ test(
         viteServer = await vite.createServer({
           root: siteRoot,
           configFile: join(siteRoot, "vite.config.ts"),
+          define: {
+            "import.meta.env.VITE_GRAVEYARD_DEMO_REPO": JSON.stringify(targetUrl),
+            "import.meta.env.VITE_GRAVEYARD_DEMO_PINNED_ONLY": JSON.stringify(INSPECT_PUBLIC ? "0" : "1"),
+          },
           clearScreen: false,
           plugins: [pinGuard],
           server: {
@@ -875,6 +892,7 @@ test(
         if (va === null || va === undefined || typeof va === "string" || (va as AddressInfo).address !== "127.0.0.1" || (va as AddressInfo).port !== demoPort) {
           throw new FailClosed(`Vite did not bind 127.0.0.1:${String(demoPort)}`);
         }
+        console.log(`DEMO  Main site: http://127.0.0.1:${String(demoPort)}/`);
         console.log(`DEMO  Workspace: http://127.0.0.1:${String(demoPort)}/#/workspace`);
         console.log(`DEMO  Repository: ${targetUrl}`);
         console.log(`DEMO  Pinned commit ${targetCommit}. Paste the repository URL in the workspace and give consent; no job is submitted for you.`);

@@ -1,87 +1,755 @@
-.ws-scroll { --ws-bg:#100c16; --ws-panel:#1e1623; --ws-line:#493749; --ws-brass:#ffab67; background:#100c16; }
-.sanctum-bar { min-height:64px; padding:12px max(5vw,20px); display:flex; align-items:center; justify-content:space-between; gap:12px; background:#100c16; border-bottom:1px solid #463249; }
-.sanctum-brand { display:inline-flex; align-items:center; gap:12px; color:#ff833e; text-decoration:none; font:26px Georgia,serif; }
-.sanctum-brand span { color:#f5e4c9; font-variant:small-caps; letter-spacing:.13em; }
-.sanctum-bar .ws-nav { align-self:center; padding:0; }
-.sanctum-hero { isolation:isolate; overflow:hidden; position:relative; background:#15110e; border-bottom:1px solid #80623e; }
-.sanctum-hero::before,.sanctum-hero::after,.sanctum-light,.sanctum-dust,.sanctum-blessing { content:''; position:absolute; inset:0; pointer-events:none; z-index:-1; }
-.sanctum-hero::before { background:url('/harvest-night.jpg') 70% 50% / cover; animation:sanctum-arrive 2s ease-out both; }
-.sanctum-hero::after { background:linear-gradient(90deg,#0e0c0df5,#100d0de8 25%,#110d0f9c 47%,transparent 72%),linear-gradient(0deg,#100c16,transparent 19%); }
-.sanctum-light,.sanctum-dust,.sanctum-blessing { z-index:0; }
-.sanctum-light { opacity:.12; background:conic-gradient(from 188deg at 78% 0%,transparent, #ffe2a989 9deg,transparent 13deg,#edc37a7a 19deg,transparent 27deg); transition:opacity 1s; }
-.sanctum-hero:focus-within .sanctum-light { opacity:.48; }
-.sanctum-hero[data-ready=true] .sanctum-light { opacity:.9; }
-.sanctum-dust i { width:3px; height:3px; border-radius:50%; position:absolute; background:#ffdb94; box-shadow:0 0 7px #ffc876; animation:sanctum-ash 8s ease-in-out infinite; }
-.sanctum-content { position:relative; max-width:1440px; margin:auto; padding:clamp(40px,5vw,78px) max(5vw,20px) 42px; animation:sanctum-rise .8s ease-out both; }
-.sanctum-label,.sanctum-form h2.sanctum-label { font:600 10px/1.5 var(--label); text-transform:uppercase; letter-spacing:.27em; color:#ffab67; margin:0 0 13px; }
-.sanctum-label::before { content:''; display:inline-block; width:32px; height:1px; vertical-align:middle; margin-right:12px; background:#b08a55; }
-.sanctum-hero h1 { color:#fff0da; font:normal clamp(48px,6.3vw,99px)/.94 Georgia,serif; letter-spacing:-.06em; }
-.sanctum-hero h1 em { color:#ff934e; font-weight:normal; }
-.sanctum-intro { max-width:45ch; color:#dfd3c4; font:17px/1.45 Georgia,serif; margin:18px 0 23px; }
-.sanctum-form { max-width:480px; padding:20px clamp(15px,2vw,26px); background:linear-gradient(115deg,#2a1b2bf5,#17121cee); border:1px solid #644052; box-shadow:inset 0 1px #b08d5844,0 12px 45px #0006; }
-.sanctum-field { display:flex; align-items:center; border:1px solid #66574b; background:#100f11; transition:box-shadow .4s,border-color .4s; }
-.sanctum-field span { padding-left:12px; color:#d3ad7b; font:19px Georgia,serif; }
-.sanctum-field input[type=url] { border:0; background:transparent; padding:12px; outline:0; min-width:0; }
-.sanctum-field:focus-within { box-shadow:0 0 0 2px #ffa65e,0 0 25px #ffc77532; }
-[data-ready=true] .sanctum-field { border-color:#ffac68; }
-.sanctum-form .ws-check { margin:12px 0; }
-.sanctum-form .ws-check label { font-size:12px; line-height:1.5; color:#d1c6b9; }
-.sanctum-form .ws-button { width:100%; background:linear-gradient(110deg,#ed7638,#ffb865,#ec7739); color:#21160f; font-weight:750; letter-spacing:.14em; padding:14px; }
-.sanctum-form .ws-button:hover:not(:disabled) { background:#ffd099; box-shadow:0 0 24px #edbe7533; }
-.sanctum-form .ws-notice { background:transparent; border:0; padding:12px 0 0; font-size:12px; }
-.sanctum-main .ws-main { padding-top:26px; max-width:1280px; }
-.sanctum-main .ws-card { background:linear-gradient(120deg,#251a2a,#17121c); border-color:#493549; }
-.sanctum-agents.ws-card { background:transparent; padding:0; border:0; box-shadow:none; }
-.sanctum-agents::before { display:none; }
-/* Each spirit has its own portrait in the painted triptych. */
-.sanctum-agents .ws-role { --aura:#bc8fff; position:relative; isolation:isolate; overflow:hidden; padding:24px 36% 22px 18px; min-height:148px; align-content:end; opacity:1; background:#1e1725; border-color:#503950; border-left-color:var(--aura); }
-.sanctum-agents .ws-role--fixer { --aura:#ff7960; }
-.sanctum-agents .ws-role--tester { --aura:#74d5b1; }
-.spirit-portrait { position:absolute; z-index:-1; inset:0 0 0 auto; width:56%; background-image:url('/harvest-spirits.jpg'); background-size:300% 100%; background-position:left center; mask-image:linear-gradient(90deg,transparent,#000 40%); transition:transform .65s; }
-.ws-role--fixer .spirit-portrait { background-position:center; }
-.ws-role--tester .spirit-portrait { background-position:right; }
-.sanctum-agents .ws-role:hover .spirit-portrait,.sanctum-agents .ws-role.is-active .spirit-portrait { transform:scale(1.045); }
-.sanctum-agents .ws-role b { font:26px/1.1 Georgia,serif; color:#fff0df; }
-.sanctum-agents .ws-role > span { color:var(--aura); }
-.sanctum-agents .ws-role p { color:#d7c9d5; text-shadow:0 1px 4px #100b12; }
-.sanctum-blessing { display:grid; place-items:center; left:40%; animation:sanctum-seal 2.1s ease-out both; background:radial-gradient(ellipse,#ffe4a855,transparent 55%); }
-.sanctum-blessing i { position:absolute; width:min(30vw,310px); aspect-ratio:1; border:2px solid #ffb883; border-radius:50%; box-shadow:0 0 22px #efb95f88,inset 0 0 22px #efb95f66; }
-.sanctum-blessing i:nth-child(2) { scale:.83; border-style:dashed; }
-.sanctum-blessing i:nth-child(3) { scale:.62; border-radius:0; rotate:45deg; }
-[data-sending=true] .sanctum-field { animation:sanctum-prayer .9s ease-in-out infinite alternate; }
-@keyframes sanctum-seal { 0%{opacity:0;transform:scale(.6) rotate(-13deg)} 30%{opacity:1} 100%{opacity:0;transform:scale(1.25) rotate(8deg)} }
-@keyframes sanctum-prayer { to{box-shadow:0 0 30px #edc67c99} }
-@keyframes sanctum-arrive { from{transform:scale(1.045);opacity:.4} }
-@keyframes sanctum-rise { from{opacity:0;transform:translateY(12px)} }
-@keyframes sanctum-ash { 0%,100%{opacity:0;transform:translate(0,18px)} 45%{opacity:.82} 90%{opacity:0;transform:translate(16px,-48px)} }
-@media(max-width:690px) {
-.sanctum-bar { flex-wrap:wrap; }
-.sanctum-bar .ws-nav { font-size:11px; gap:7px; }
-.sanctum-hero::before { background-position:69% top; background-size:auto 450px; background-repeat:no-repeat; }
-.sanctum-hero::after { background:linear-gradient(0deg,#100c16 20%,transparent 78%),linear-gradient(90deg,#100d0eee,transparent); }
-.sanctum-content { padding-top:36px; }
-.sanctum-intro { max-width:28ch; }
-.sanctum-blessing { inset:0; }
+.ws-scroll {
+  --ink: #07060b;
+  --night: #0c0914;
+  --violet: #130e1f;
+  --violet-2: #1b1429;
+  --violet-3: #251b38;
+  --line: rgba(214, 170, 120, 0.22);
+  --line-strong: rgba(214, 170, 120, 0.45);
+  --parch: #ece0c8;
+  --parch-dim: #b7aa92;
+  --parch-faint: #85796a;
+  --copper: #c27a43;
+  --copper-hi: #e2a76c;
+  --copper-lo: #6e3f22;
+  --slate: #6b7389;
+  --amethyst: #a48ccc;
+  --ember: #d0724a;
+  --verdigris: #68ab9a;
+  --ok: #7fb59a;
+  --bad: #d9805f;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --pad: clamp(16px, 3vw, 40px);
+
+  position: fixed;
+  inset: 0;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y pinch-zoom;
+  color: var(--parch);
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.55;
+  background:
+    radial-gradient(1100px 520px at 78% -8%, rgba(110, 63, 34, 0.18), transparent 70%),
+    radial-gradient(900px 600px at 0% 30%, rgba(80, 52, 120, 0.16), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(107, 115, 137, 0.035) 0 1px, transparent 1px 5px),
+    var(--ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
-.harvest-fog,.harvest-flight { position:absolute; pointer-events:none; z-index:0; }
-.harvest-fog { inset:42% -6% 0; background:radial-gradient(ellipse at 68% 80%,#be89eb38,transparent 31%),radial-gradient(ellipse at 84% 62%,#c7b3f529,transparent 22%); animation:harvest-drift 13s ease-in-out infinite alternate; }
-.sanctum-light { background:radial-gradient(ellipse at 78% 64%,#ff6c274f,transparent 28%),radial-gradient(ellipse at 66% 15%,#af89fc55,transparent 36%); mix-blend-mode:screen; }
-.sanctum-dust i { background:#ff9556; box-shadow:0 0 6px #ff761f; }
-.harvest-flight { inset:7% 0 auto 52%; height:22%; overflow:hidden; }
-.harvest-flight i { position:absolute; left:-10%; top:32%; width:27px; height:13px; animation:harvest-fly 13s linear infinite; }
-.harvest-flight i::before { content:''; display:block; height:100%; background:#171020; clip-path:polygon(0 9%,23% 22%,44% 54%,45% 28%,51% 45%,56% 28%,57% 53%,77% 18%,100% 0,83% 53%,74% 52%,65% 79%,58% 70%,50% 100%,41% 72%,33% 81%,24% 56%,16% 57%); animation:harvest-wing .34s ease-in-out infinite alternate; }
-.harvest-flight i:nth-child(2) { top:44%; width:20px; animation-delay:-.8s; }
-.harvest-flight i:nth-child(3) { top:18%; width:17px; animation-delay:-2.1s; }
-@keyframes harvest-fly { 0%{left:-10%;transform:translateY(8px) rotate(-8deg)} 32%{transform:translateY(-15px) rotate(4deg)} 61%,100%{left:108%;transform:translateY(6px)} }
-@keyframes harvest-wing { to{transform:scaleY(.35)} }
-@keyframes harvest-drift { to{transform:translate3d(4%,-4%,0) scale(1.06)} }
-@media(max-width:690px) {
-.sanctum-hero::before { background-position:78% top; background-size:auto 380px; }
-.sanctum-hero::after { background:linear-gradient(0deg,#100c16 40%,transparent 72%),linear-gradient(90deg,#100b15d9,transparent 85%); }
-.sanctum-content { padding-top:72px; }
-.harvest-flight { left:24%; }
+
+.ws-scroll *,
+.ws-scroll *::before,
+.ws-scroll *::after { box-sizing: border-box; }
+
+.ws-scroll ::selection { background: var(--copper); color: var(--ink); }
+
+.ws-scroll :focus-visible {
+  outline: 2px solid var(--copper-hi);
+  outline-offset: 3px;
+  border-radius: 2px;
 }
-@media(prefers-reduced-motion:reduce) {
-.sanctum-hero *, .sanctum-hero *::before, .sanctum-hero::before { animation:none!important; }
-.sanctum-blessing { display:none; }
+
+/* ---------- Navbar ---------- */
+.ws-scroll .sanctum-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(7, 6, 11, 0.9);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 2px 0 rgba(194, 122, 67, 0.08);
+}
+.ws-scroll .ws-bar-inner {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 10px var(--pad);
+  min-height: 56px;
+}
+.ws-scroll .sanctum-brand {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--parch);
+  text-decoration: none;
+  font-variant: small-caps;
+  letter-spacing: 0.16em;
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ws-scroll .sanctum-brand small,
+.ws-scroll .sanctum-brand span { color: var(--copper); }
+.ws-scroll .ws-navigation {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+}
+.ws-scroll .ws-navigation a,
+.ws-scroll .ws-navigation button {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  color: var(--parch-dim);
+  padding: 8px 10px;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: none;
+  min-height: 40px;
+  transition: color 0.15s, border-color 0.15s;
+}
+.ws-scroll .ws-navigation a:hover,
+.ws-scroll .ws-navigation button:hover,
+.ws-scroll .ws-navigation [aria-current] {
+  color: var(--copper-hi);
+  border-bottom-color: var(--copper);
+}
+.ws-scroll .ws-service {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--sans);
+  font-size: 0.74rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--parch-dim);
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+/* ---------- Page frame ---------- */
+.ws-scroll .sanctum-main,
+.ws-scroll .ws-main {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 var(--pad) 72px;
+}
+.ws-scroll .ws-main { padding-top: 32px; }
+
+/* ---------- Hero ---------- */
+.ws-scroll .sanctum-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  column-gap: clamp(24px, 3.4vw, 48px);
+  row-gap: 8px;
+  align-items: start;
+}
+.ws-scroll .sanctum-content {
+  grid-column: 1 / -1;
+  position: relative;
+  margin: 0 calc(var(--pad) * -1);
+}
+.ws-scroll .folio-landscape {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 1;
+  background: var(--ink);
+  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+}
+.ws-scroll .folio-landscape canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 1;
+}
+.ws-scroll .folio-heading {
+  position: absolute;
+  left: var(--pad);
+  top: 50%;
+  transform: translateY(-52%);
+  width: min(44%, 560px);
+}
+.ws-scroll .ws-kicker {
+  margin: 0 0 12px;
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--copper-hi);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ws-scroll .ws-kicker::after {
+  content: "";
+  flex: 0 0 56px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--copper), transparent);
+}
+.ws-scroll .folio-heading h1 {
+  margin: 0;
+  font-weight: 500;
+  font-size: clamp(2rem, 4.3vw, 4.1rem);
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+  color: var(--parch);
+  text-wrap: balance;
+}
+.ws-scroll .folio-heading h1 em {
+  font-style: italic;
+  color: var(--copper-hi);
+  font-weight: 400;
+}
+.ws-scroll .sanctum-intro {
+  margin: 16px 0 0;
+  max-width: 38ch;
+  font-size: clamp(0.95rem, 1.2vw, 1.08rem);
+  color: var(--parch-dim);
+  text-wrap: pretty;
+}
+
+/* ---------- Intake bench ---------- */
+.ws-scroll .intake-bench,
+.ws-scroll .repair-bench {
+  position: relative;
+  background:
+    linear-gradient(180deg, rgba(37, 27, 56, 0.55), rgba(19, 14, 31, 0.92)),
+    var(--violet);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  box-shadow: 0 0 0 4px rgba(7, 6, 11, 0.9), 0 0 0 5px var(--line), 0 24px 48px -24px rgba(0, 0, 0, 0.8);
+}
+.ws-scroll .intake-bench { padding: clamp(20px, 2.6vw, 34px); }
+.ws-scroll .intake-bench h2,
+.ws-scroll .bench-top h2,
+.ws-scroll .bench-top h3 {
+  margin: 0 0 18px;
+  font-size: 1.35rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--parch);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.ws-scroll .intake-bench h2::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -3px;
+  width: 100%;
+  height: 1px;
+  background: var(--line);
+  opacity: 0.5;
+}
+.ws-scroll .ws-intake { display: grid; gap: 14px; }
+.ws-scroll .ws-input-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--parch-dim);
+}
+.ws-scroll .ws-text-button {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  min-height: 32px;
+  color: var(--copper-hi);
+  font: inherit;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  text-decoration: underline;
+  text-decoration-color: var(--copper-lo);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.ws-scroll .ws-text-button:hover { text-decoration-color: var(--copper-hi); }
+.ws-scroll .ws-input {
+  display: block;
+  width: 100%;
+  min-height: 50px;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 16px;
+  color: var(--parch);
+  background: #0a0710;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.ws-scroll .ws-input::placeholder { color: var(--parch-faint); }
+.ws-scroll .ws-input:hover { border-color: var(--copper); }
+.ws-scroll .ws-input:focus-visible {
+  outline: 2px solid var(--copper-hi);
+  outline-offset: 2px;
+  border-color: var(--copper-hi);
+}
+.ws-scroll .ws-input[aria-invalid="true"] { border-color: var(--bad); }
+.ws-scroll .ws-hint {
+  margin: -4px 0 0;
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--parch-faint);
+}
+.ws-scroll .ws-hint[role="alert"],
+.ws-scroll .ws-error { color: var(--bad); }
+.ws-scroll .ws-authorization {
+  display: grid;
+  gap: 16px;
+  margin-top: 6px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--copper);
+  background: rgba(7, 6, 11, 0.45);
+  border-radius: 2px;
+}
+.ws-scroll .ws-check {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 12px;
+  align-items: start;
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--parch-dim);
+  cursor: pointer;
+}
+.ws-scroll .ws-check input {
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  accent-color: var(--copper);
+  cursor: pointer;
+}
+
+/* ---------- Buttons ---------- */
+.ws-scroll .ws-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 12px 26px;
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: #1a0e06;
+  background: linear-gradient(180deg, #e6b27a 0%, #c27a43 52%, #9a5d31 100%);
+  border: 1px solid #5b3319;
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgba(255, 233, 200, 0.55), inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 2px 0 #3b200e, 0 8px 18px -8px rgba(0, 0, 0, 0.9);
+  cursor: pointer;
+  transition: filter 0.15s, transform 0.1s;
+}
+.ws-scroll .ws-button:hover:not(:disabled) { filter: brightness(1.1); }
+.ws-scroll .ws-button:active:not(:disabled) { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 233, 200, 0.4), 0 1px 0 #3b200e; }
+.ws-scroll .ws-button:disabled,
+.ws-scroll .ws-button[aria-disabled="true"] {
+  cursor: not-allowed;
+  color: var(--parch-faint);
+  background: var(--violet-2);
+  border-color: var(--line);
+  box-shadow: none;
+}
+.ws-scroll .ws-authorization .ws-button { width: 100%; }
+
+/* ---------- Spirits / repair bench ---------- */
+.ws-scroll .sanctum-spirits { min-width: 0; }
+.ws-scroll .repair-bench { padding: 20px; }
+.ws-scroll .bench-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  font-family: var(--sans);
+  font-size: 0.74rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--parch-dim);
+}
+.ws-scroll .bench-top h2,
+.ws-scroll .bench-top h3 { margin: 0; padding: 0; border: 0; font-size: inherit; font-family: inherit; letter-spacing: inherit; color: inherit; }
+.ws-scroll .bench-top h2::after { display: none; }
+.ws-scroll .station-row { display: flex; flex-direction: column; gap: 10px; }
+.ws-scroll .station-switch {
+  --sigil: var(--copper);
+  appearance: none;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 14px 10px 10px;
+  text-align: left;
+  font: inherit;
+  color: var(--parch);
+  background: rgba(7, 6, 11, 0.5);
+  border: 1px solid var(--line);
+  border-left: 3px solid color-mix(in srgb, var(--sigil) 55%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.ws-scroll .station-switch[data-role="analyst"] { --sigil: var(--amethyst); }
+.ws-scroll .station-switch[data-role="fixer"] { --sigil: var(--ember); }
+.ws-scroll .station-switch[data-role="tester"] { --sigil: var(--verdigris); }
+.ws-scroll .station-switch svg { width: 44px; height: 44px; color: var(--sigil); flex: none; }
+.ws-scroll .station-switch:hover { background: rgba(37, 27, 56, 0.6); border-color: var(--line-strong); border-left-color: var(--sigil); }
+.ws-scroll .station-switch[aria-pressed="true"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sigil) 16%, var(--violet-2)), var(--violet-2));
+  border-color: var(--sigil);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sigil) 30%, transparent);
+}
+.ws-scroll .keeper-name { display: grid; gap: 2px; min-width: 0; }
+.ws-scroll .keeper-name strong {
+  font-size: 1.06rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--parch);
+}
+.ws-scroll .keeper-name small {
+  font-family: var(--sans);
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--parch-dim);
+}
+.ws-scroll .keeper-marker {
+  display: block;
+  width: 9px;
+  height: 9px;
+  justify-self: end;
+  transform: rotate(45deg);
+  border: 1px solid var(--sigil);
+  background: transparent;
+}
+.ws-scroll .station-switch[aria-pressed="true"] .keeper-marker { background: var(--sigil); }
+.ws-scroll .station-switch[data-live="true"] .keeper-marker {
+  background: var(--sigil);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sigil) 30%, transparent);
+  animation: ws-pulse 2.2s ease-in-out infinite;
+}
+@keyframes ws-pulse {
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--sigil) 0%, transparent); }
+}
+
+.ws-scroll .spirit-inscription {
+  margin-top: 16px;
+  padding: 16px 16px 16px 18px;
+  border-top: 1px solid var(--line);
+  border-left: 2px solid var(--copper);
+  background: rgba(7, 6, 11, 0.4);
+}
+.ws-scroll .repair-bench:has(.station-switch[data-role="analyst"][aria-pressed="true"]) .spirit-inscription { border-left-color: var(--amethyst); }
+.ws-scroll .repair-bench:has(.station-switch[data-role="fixer"][aria-pressed="true"]) .spirit-inscription { border-left-color: var(--ember); }
+.ws-scroll .repair-bench:has(.station-switch[data-role="tester"][aria-pressed="true"]) .spirit-inscription { border-left-color: var(--verdigris); }
+.ws-scroll .inscription-cue {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--copper-hi);
+}
+.ws-scroll .inscription-body {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.65;
+  color: var(--parch);
+  overflow-wrap: anywhere;
+}
+.ws-scroll .inscription-body :is(p, ul, ol) { margin: 0 0 10px; }
+.ws-scroll .inscription-body :is(ul, ol) { padding-left: 1.2em; }
+.ws-scroll .inscription-body code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  color: var(--copper-hi);
+}
+
+/* ---------- Report ---------- */
+.ws-scroll .ws-case-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 32px;
+  padding-bottom: 20px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line-strong);
+  position: relative;
+}
+.ws-scroll .ws-case-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 1px;
+  background: var(--line);
+}
+.ws-scroll .ws-case-head h1,
+.ws-scroll .ws-case-head h2 {
+  margin: 0;
+  font-weight: 500;
+  font-size: clamp(1.6rem, 3vw, 2.5rem);
+  line-height: 1.1;
+}
+.ws-scroll .ws-case-head :is(p, .ws-meta) {
+  margin: 6px 0 0;
+  font-family: var(--sans);
+  font-size: 0.86rem;
+  color: var(--parch-dim);
+  overflow-wrap: anywhere;
+}
+.ws-scroll .case-spirits, .ws-scroll .case-spread { min-width: 0; }
+
+.ws-scroll .case-spread h2,
+.ws-scroll .case-spread h3 {
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+  font-size: 0.78rem;
+  font-family: var(--sans);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--copper-hi);
+  border-bottom: 1px solid var(--line);
+}
+.ws-scroll .case-spread p { margin: 0 0 10px; color: var(--parch); }
+.ws-scroll .case-spread :is(.ws-verdict, [data-verdict]) {
+  border-left: 3px solid var(--copper);
+}
+.ws-scroll .case-spread [data-verdict="verified"] { border-left-color: var(--ok); }
+.ws-scroll .case-spread [data-verdict="failed"],
+.ws-scroll .case-spread [data-verdict="repository-failing"] { border-left-color: var(--bad); }
+.ws-scroll .case-spread table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--sans);
+  font-size: 0.88rem;
+}
+.ws-scroll .case-spread :is(th, td) {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.ws-scroll .case-spread th {
+  font-size: 0.7rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--parch-dim);
+  font-weight: 600;
+}
+.ws-scroll .case-spread :is(ul, ol) { margin: 0; padding-left: 1.2em; }
+.ws-scroll .case-spread :is(pre, code) { font-family: var(--mono); }
+.ws-scroll .case-spread pre {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  padding: 14px 16px;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--parch);
+  background: #08060d;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  tab-size: 2;
+}
+.ws-scroll .case-spread details > summary {
+  cursor: pointer;
+  list-style: none;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--copper-hi);
+}
+.ws-scroll .case-spread details > summary::-webkit-details-marker { display: none; }
+.ws-scroll .case-spread details > summary::after {
+  content: "+";
+  font-size: 1.2rem;
+  letter-spacing: 0;
+  color: var(--copper);
+}
+.ws-scroll .case-spread details[open] > summary::after { content: "\2212"; }
+.ws-scroll .case-spread details[open] > summary { margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+
+/* ---------- Motion, contrast ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .ws-scroll *,
+  .ws-scroll *::before,
+  .ws-scroll *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .ws-scroll .ws-button,
+  .ws-scroll .station-switch,
+  .ws-scroll .ws-input { border: 1px solid ButtonText; }
+  .ws-scroll .station-switch[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .ws-scroll .keeper-marker { background: ButtonText; }
+}
+
+.ws-skip{position:absolute;left:0;top:0;transform:translateY(-200%);padding:.7rem 1rem;background:var(--parch);color:var(--ink);font:600 .85rem var(--sans);z-index:100;text-decoration:none}
+.ws-skip:focus-visible{transform:none}
+
+.folio-landscape::after{content:"";position:absolute;right:-5%;bottom:0;width:58%;height:30%;z-index:1;pointer-events:none;
+ background:
+  radial-gradient(.12rem .12rem at 78% 34%,var(--copper-hi) 0 60%,transparent 100%),
+  radial-gradient(.1rem .1rem at 88% 20%,var(--copper) 0 60%,transparent 100%),
+  radial-gradient(.09rem .09rem at 66% 12%,var(--copper-hi) 0 60%,transparent 100%),
+  radial-gradient(60% 100% at 70% 100%,color-mix(in srgb,var(--parch) 30%,transparent),transparent 70%),
+  radial-gradient(45% 80% at 25% 100%,color-mix(in srgb,var(--parch) 18%,transparent),transparent 70%);
+ filter:blur(.5px);opacity:.6;animation:ws-fog 16s ease-in-out infinite alternate;will-change:transform,opacity}
+@keyframes ws-fog{from{transform:translate3d(-7%,0,0);opacity:.35}50%{opacity:.65}to{transform:translate3d(5%,-4%,0);opacity:.5}}
+
+/* Fit the engraved folio around the app's existing intake and evidence controls. */
+.ws-scroll {
+  --ws-line: var(--line-strong);
+  --ws-line-soft: var(--line);
+  --ws-panel: var(--night);
+  --ws-inset: var(--ink);
+  --ws-ink: var(--parch);
+  --ws-muted: var(--parch-dim);
+  --ws-brass: var(--copper-hi);
+  --ws-focus: var(--copper-hi);
+  --ws-ok: #a7cfb4;
+  --ws-bad: #e4a18e;
+  font-family: var(--sans);
+}
+.ws-scroll .ws-bar-inner { justify-content: space-between; flex-wrap: wrap; gap: .4rem .75rem; min-width: 0; min-height: 54px; }
+.ws-scroll .ws-navigation { margin-left: auto; gap: clamp(.6rem, 2vw, 1.75rem); align-items: center; }
+.ws-scroll .sanctum-brand { align-items: center; gap: .65rem; font: 600 1.18rem Georgia, serif; font-variant: small-caps; letter-spacing: .1em; }
+.sanctum-brand i { width: .92rem; height: 1.14rem; border: 1px solid var(--copper-hi); border-radius: 50% 50% 1px 1px; box-shadow: inset 0 -3px var(--copper-lo); }
+.ws-scroll .ws-service { border: 0; padding: 0; font: .7rem var(--mono); text-transform: none; letter-spacing: .01em; }
+.ws-service::before { content: ''; width: .42rem; height: .42rem; border-radius: 50%; background: var(--parch-dim); }
+.ws-service[data-state="online"]::before { background: #89b59c; box-shadow: 0 0 7px #7caf8e52; }
+.ws-service[data-state="offline"]::before { background: var(--bad); }
+.ws-scroll .ws-back { white-space: nowrap; }
+.ws-scroll .sanctum-main { padding-bottom: 2.8rem; }
+.ws-scroll .sanctum-hero { column-gap: clamp(1.25rem,3.6vw,3rem); row-gap: clamp(1.3rem,2.8vw,2.2rem); }
+.ws-scroll .sanctum-content { margin: 0; min-width: 0; isolation: isolate; }
+.ws-scroll .folio-landscape { position: relative; overflow: hidden; }
+.ws-scroll .sanctum-content .folio-landscape { height: clamp(215px, 25.5vw, 335px); aspect-ratio: auto; mask-image: none; }
+.ws-scroll .folio-landscape canvas { height: 100%; width: 100%; object-fit: cover; object-position: right 56%; }
+.ws-scroll .folio-heading { left: clamp(1.1rem, 3.7vw, 3.3rem); z-index: 2; }
+.ws-scroll .folio-heading h1 { font-family: Georgia, 'Times New Roman', serif; font-size: clamp(3.2rem, 6.8vw, 6.3rem); font-weight: 400; letter-spacing: -.055em; line-height: .92; }
+.ws-scroll .folio-heading h1 em { display: block; font-weight: 400; }
+.ws-scroll .sanctum-intro { max-width: 39ch; margin-top: .85rem; font: .94rem/1.5 var(--sans); color: #d4cbbd; }
+.ws-scroll .ws-kicker { font: 600 .68rem/1.3 var(--mono); letter-spacing: .19em; }
+.ws-scroll .intake-bench, .ws-scroll .repair-bench { border-radius: 0; box-shadow: none; }
+.ws-scroll .intake-bench {
+  border-top: 3px double var(--line-strong);
+  background: linear-gradient(130deg, #211a24, #131018 65%);
+  padding: clamp(1.1rem, 2vw, 1.75rem);
+}
+.ws-scroll .intake-bench h2, .ws-scroll .bench-top h2 { font: 400 clamp(1.5rem, 2.2vw, 2rem)/1.18 var(--serif); letter-spacing: -.035em; text-transform: none; }
+.ws-scroll .ws-authorization { border: 0; padding: 0; margin: 0; background: none; }
+.ws-scroll .ws-check { grid-template-columns: 18px 1fr; gap: .6rem; }
+.ws-scroll .ws-check input { width: 16px; height: 16px; margin-top: .16rem; }
+.ws-scroll .ws-authorization .ws-button { width: fit-content; }
+.ws-scroll .ws-button { min-height: 44px; background: #d39b66; color: #1b1009; box-shadow: inset 0 1px #edc7a0; letter-spacing: .06em; }
+.ws-scroll .ws-button--quiet { background: #17121b; color: var(--parch); border-color: var(--line-strong); box-shadow: none; }
+.ws-intake-details { padding-top: .6rem; border-top: 1px solid var(--line); font-size: .86rem; }
+.ws-disclosure { display: flex; align-items: center; gap: .75rem; min-height: 36px; color: var(--parch-dim); }
+.ws-scroll .repair-bench { border: 0; border-top: 3px double var(--line-strong); padding: 1.25rem 0 0; background: transparent; }
+.ws-scroll .bench-top { margin-bottom: .75rem; }
+.ws-scroll .bench-top h2 { color: var(--parch); }
+.ws-scroll .station-row { gap: 0; }
+.ws-scroll .station-switch { min-height: 62px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+.ws-scroll .station-switch[aria-pressed="true"] { background: linear-gradient(90deg, color-mix(in srgb,var(--sigil) 12%,transparent), transparent); box-shadow: inset 2px 0 var(--sigil); }
+.ws-scroll .spirit-inscription { background: transparent; padding-block: .15rem; border-top: 0; }
+.ws-scroll .inscription-body { white-space: pre-line; overflow-wrap: anywhere; }
+.ws-scroll .sanctum-main > .ws-main {
+  display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  grid-template-areas: "head head" "evidence keepers"; align-items: start;
+  gap: clamp(1.15rem, 2.5vw, 2.2rem); padding: 0;
+}
+.ws-scroll .ws-case-head { grid-area: head; isolation: isolate; min-width: 0; min-height: 174px; margin: 0; padding: 1.6rem clamp(1.1rem,3.5vw,3rem); align-items: center; }
+.ws-scroll .ws-case-head .folio-landscape { position: absolute; inset: 0; height: 100%; opacity: .6; z-index: -1; }
+.ws-scroll .ws-case-head .folio-heading { position: static; transform: none; width: auto; flex: 1 1 16rem; min-width: 0; }
+.ws-scroll .ws-case-head .folio-heading h1 { font-size: clamp(2.45rem,4.2vw,4.1rem); line-height: 1.04; }
+.ws-scroll .ws-case-head .case-repo { color: var(--parch); font: .83rem/1.5 var(--mono); overflow-wrap: anywhere; }
+.ws-scroll .ws-case-head .ws-kicker { color: var(--copper-hi); margin-bottom: .6rem; }
+.ws-scroll .case-spread { grid-area: evidence; }
+.ws-scroll .case-spirits { grid-area: keepers; }
+.case-evidence, .ws-brief, .ws-brief-copy { display: grid; gap: 1rem; min-width: 0; }
+.ws-scroll .case-evidence .ws-card { padding: 1.15rem; border: 1px solid var(--line); background: var(--night); }
+.ws-scroll .case-evidence .ws-progress { display: grid; height: auto; gap: .8rem; }
+.ws-scroll .case-evidence .ws-verdict { border-color: var(--tone); }
+.case-patch-file { display: flex; align-items: baseline; flex-wrap: wrap; gap: .7rem; }
+.case-patch-file span:first-of-type { color: var(--ok); }
+.case-patch-file span:last-of-type { color: var(--bad); }
+.ws-scroll .check-ledger { --cl-green: #15121b; --cl-green-2: #211c25; --cl-brass: #b3987c; color: var(--parch); background: var(--night); border: 1px solid var(--line); box-shadow: none; }
+.ws-scroll .case-spread details > summary { justify-content: flex-start; font-size: .82rem; letter-spacing: .03em; text-transform: none; }
+.ws-scroll .case-spread details > summary::after { display: none; }
+.ws-scroll .ws-report-details { border-top: 1px solid var(--line); }
+.ws-scroll .procession { display: grid; gap: .4rem; font: .85rem/1.4 var(--mono); color: var(--parch-dim); }
+.sanctum-main > .ws-notice { margin-block: .8rem; }
+@media (max-width: 760px) {
+  .ws-scroll .sanctum-hero { grid-template-columns: minmax(0,1fr); }
+  .ws-scroll .sanctum-main > .ws-main { grid-template-columns: minmax(0,1fr); grid-template-areas: "head" "evidence" "keepers"; }
+  .ws-scroll .sanctum-content .folio-landscape { height: clamp(195px,30vw,225px); }
+  .ws-scroll .folio-heading { width: 50%; }
+  .ws-scroll .folio-heading h1 { font-size: clamp(2.65rem,6.7vw,3.5rem); }
+  .ws-scroll .ws-case-head { min-height: 145px; }
+}
+@media (max-width: 500px) {
+  .ws-scroll .sanctum-main, .ws-scroll .ws-bar-inner { padding-inline: .85rem; }
+  .ws-scroll .sanctum-content .folio-landscape { height: 208px; }
+  .ws-scroll .sanctum-content .folio-landscape canvas { width: 100%; height: 100%; object-position: 76% center; }
+  .ws-scroll .sanctum-content .folio-landscape::before { content: ''; position: absolute; z-index: 1; inset: 0; background: linear-gradient(90deg, #08060df5 0%, #08060dbb 40%, transparent 80%); }
+  .ws-scroll .folio-heading { width: 69%; left: 1rem; }
+  .ws-scroll .sanctum-intro { font-size: .82rem; line-height: 1.4; }
+  .ws-scroll .ws-case-head { flex-direction: column; align-items: flex-start; gap: .65rem; }
+  .ws-scroll .ws-case-head .folio-heading { flex: none; width: 100%; }
+  .ws-scroll .ws-case-head .ws-button { min-height: 36px; padding: .5rem .8rem; }
+  .ws-scroll .case-spread :is(th,td) { padding: .55rem .35rem; }
+}
+@media (min-width: 681px) and (max-width: 760px) {
+  .ws-scroll .sanctum-hero { grid-template-columns: minmax(0,1.15fr) minmax(0,.85fr); gap: 1rem; }
+  .ws-scroll .intake-bench { padding: 1rem; }
+  .ws-scroll .ws-input-heading { gap: .25rem; }
+}
+@media (max-width: 500px) {
+  .ws-scroll .ws-navigation { gap: .55rem; font-size: .74rem; }
+  .ws-scroll .ws-navigation a { padding-inline: .15rem; display: inline-flex; align-items: center; gap: .2rem; }
+  .ws-scroll .sanctum-brand { gap: .45rem; font-size: .99rem; }
+  .ws-scroll .ws-service { letter-spacing: 0; font-size: .64rem; }
+}
+@media (max-width: 360px) {
+  .ws-scroll .ws-bar-inner { gap: .15rem .4rem; padding-inline: .65rem; }
+  .ws-scroll .ws-kicker::after { flex-basis: 1.2rem; }
+  .ws-scroll .sanctum-brand, .ws-scroll .ws-navigation { flex: 1 0 100%; }
+  .ws-scroll .ws-navigation { justify-content: space-between; }
 }

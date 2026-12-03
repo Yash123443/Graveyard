@@ -28,12 +28,12 @@ describe("GET /health", () => {
     await app.close();
   });
 
-  it("returns 200 with status and version", async () => {
-    const res = await app.inject({ method: "GET", url: "/health" });
-    assert.equal(res.statusCode, 200);
-    const body = res.json<{ status: string; version: string }>();
-    assert.equal(body.status, "ok");
-    assert.equal(body.version, "0.2.0");
+  it("serves the same status and version to health probes and the workspace", async () => {
+    for (const url of ["/health", "/api/health"]) {
+      const res = await app.inject({ method: "GET", url });
+      assert.equal(res.statusCode, 200);
+      assert.deepEqual(res.json(), { status: "ok", version: "0.2.0" });
+    }
   });
 
   it("response content-type is application/json", async () => {

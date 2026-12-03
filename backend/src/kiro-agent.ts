@@ -107,7 +107,7 @@ export type AgentProcessExecutor = (
 /**
  * Real executor: spawn with shell:false, piped stdin written once and closed, explicit
  * environment, bounded output, timeout and abort kill of the whole process tree (taskkill /T on
- * Windows, process group on POSIX). Not exercised by unit tests (a fake is injected), so unverified.
+ * Windows, process group on POSIX). If Windows refuses tree termination, stop the child directly.
  */
 export const spawnAgentProcess: AgentProcessExecutor = (file, args, options) =>
   new Promise<AgentProcessResult>((resolvePromise, reject) => {
@@ -128,22 +128,31 @@ export const spawnAgentProcess: AgentProcessExecutor = (file, args, options) =>
     let timedOut = false;
     let aborted = false;
     let settled = false;
+    let killRequested = false;
 
+    const killChild = (): void => {
+      if (child.exitCode !== null || child.signalCode !== null || child.killed) return;
+      try { child.kill("SIGKILL"); } catch { /* already gone */ }
+    };
     const kill = (): void => {
+      if (killRequested) return;
+      killRequested = true;
       const pid = child.pid;
       try {
         if (pid !== undefined && posix) {
           process.kill(-pid, "SIGKILL");
         } else if (pid !== undefined) {
+          if (child.exitCode !== null || child.signalCode !== null) return;
           const tk = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { shell: false, stdio: "ignore", windowsHide: true });
-          tk.on("error", () => {
-            try { child.kill(); } catch { /* already gone */ }
+          tk.once("error", killChild);
+          tk.once("close", (code) => {
+            if (code !== 0) killChild();
           });
         } else {
-          child.kill("SIGKILL");
+          killChild();
         }
       } catch {
-        try { child.kill("SIGKILL"); } catch { /* already gone */ }
+        killChild();
       }
     };
     const collect = (chunks: Buffer[], size: number, chunk: Buffer): number => {

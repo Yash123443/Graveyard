@@ -1,0 +1,161 @@
+.check-ledger {
+  --cl-ink: #eee0c7;
+  --cl-brass: #c5a169;
+  --cl-green: #17261f;
+  --cl-green-2: #1d3027;
+  --cl-pass: #7fd6a8;
+  --cl-fail: #ff8a78;
+  width: 100%;
+  max-width: 100%;
+  padding: 0.25rem;
+  background: #101a19;
+  border: 2px solid var(--cl-brass);
+  box-shadow: inset 0 0 0 3px #101a19, inset 0 0 0 4px rgba(197, 161, 105, 0.5);
+  color: var(--cl-ink);
+  font-family: Georgia, 'Times New Roman', serif;
+  box-sizing: border-box;
+}
+.check-ledger *,
+.check-ledger *::before,
+.check-ledger *::after {
+  box-sizing: border-box;
+}
+
+.check-ledger-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.check-ledger .check-ledger-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0 3px;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+.check-ledger caption {
+  padding: 0.7rem 0.75rem;
+  text-align: left;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cl-brass);
+}
+.check-ledger thead th {
+  padding: 0.4rem 0.75rem;
+  text-align: left;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--cl-brass);
+  color: var(--cl-brass);
+}
+.check-ledger tbody th,
+.check-ledger tbody td {
+  position: relative;
+  padding: 0.65rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+  background: linear-gradient(var(--cl-green-2), var(--cl-green));
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.check-ledger tbody th { border-left: 4px solid rgba(197, 161, 105, 0.5); }
+.check-ledger tbody td:last-child { box-shadow: inset -1px 0 0 rgba(197, 161, 105, 0.35); }
+.check-ledger tbody td + td { border-left: 1px solid rgba(197, 161, 105, 0.25); }
+
+.check-ledger .check-ledger-name {
+  display: block;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+.check-ledger .check-ledger-tag {
+  display: inline-block;
+  margin-top: 0.3rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid currentColor;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.check-ledger tr[data-fracture='true'] th {
+  border-left-color: var(--cl-fail);
+  color: var(--cl-fail);
+}
+.check-ledger tr[data-fracture='true'] .check-ledger-name { color: var(--cl-ink); }
+.check-ledger tr[data-repaired='true'] th {
+  border-left-color: var(--cl-pass);
+  color: var(--cl-pass);
+}
+.check-ledger tr[data-repaired='true'] .check-ledger-name { color: var(--cl-ink); }
+.check-ledger tr[data-fracture='true'][data-repaired='true'] th { border-left-style: double; border-left-width: 6px; }
+
+.check-ledger .check-ledger-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+.check-ledger .check-ledger-status[data-tone='pass'] { color: var(--cl-pass); }
+.check-ledger .check-ledger-status[data-tone='fail'] { color: var(--cl-fail); }
+.check-ledger .check-ledger-status[data-tone='other'] { color: var(--cl-ink); }
+
+/* Shape marks: ring = pass, cross = fail, dot = other */
+.check-ledger .check-ledger-mark {
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+  position: relative;
+}
+.check-ledger [data-tone='pass'] .check-ledger-mark {
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.check-ledger [data-tone='other'] .check-ledger-mark::before {
+  content: '';
+  position: absolute;
+  inset: 0.2rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.check-ledger [data-tone='fail'] .check-ledger-mark::before,
+.check-ledger [data-tone='fail'] .check-ledger-mark::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  width: 2px;
+  height: calc(100% + 2px);
+  background: currentColor;
+  transform: translateX(-50%) rotate(45deg);
+}
+.check-ledger [data-tone='fail'] .check-ledger-mark::after {
+  transform: translateX(-50%) rotate(-45deg);
+}
+
+.check-ledger .check-ledger-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin-top: 0.3rem;
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+@media (max-width: 480px) {
+  .check-ledger { padding: 0.15rem; }
+  .check-ledger .check-ledger-table { font-size: 0.85rem; }
+  .check-ledger caption { font-size: 1.1rem; padding: 0.55rem 0.4rem; }
+  .check-ledger thead th { padding: 0.35rem 0.4rem; font-size: 0.7rem; letter-spacing: 0.04em; }
+  .check-ledger tbody th,
+  .check-ledger tbody td { padding: 0.5rem 0.4rem; }
+  .check-ledger .check-ledger-facts { font-size: 0.78rem; }
+  .check-ledger .check-ledger-tag { font-size: 0.68rem; padding: 0.05rem 0.3rem; }
+  .check-ledger .check-ledger-status { gap: 0.3rem; }
+}

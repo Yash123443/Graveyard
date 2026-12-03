@@ -1,6 +1,38 @@
 # Kiro CLI Usage Record
 
+## December 3, 2026 · Cemetery and live repair rehearsal
+
+Kiro CLI drafted the hand-to-grave particle shaders, carved lanterns, harvest decorations, gate batching, audio lifecycle and cold-start screen. The drafts were integrated and checked locally. The three spell effects now share geometry and draw once per keeper. Their arcs, soil impacts and casting sounds use the same release timing. Gate batching preserved the measured geometry through the swing and reduced its visible batches from 127 to 36.
+
+In a fresh browser investigation, the live Analyst diagnosed the inverted build guard in the public demo fixture. The Fixer proposed a one-line replacement in `build.js`. The independent Tester observed the original build fail and the patched copy pass both the build and its original test. The workspace displayed **Repair verified** and offered the diff.
+
+## December 3, 2026 · Open investigation
+
+Kiro CLI generated the active-case cemetery panorama, engraved skull, moss-covered frames, ground mist and responsive layout. The numbered evidence list uses the job’s recent stage changes. A local replay exercised diagnosis, patching, verification and the transition to the report. Browser checks covered keyboard keeper selection, expandable history, 320- and 390-pixel layouts, and the 1376-pixel reference composition.
+
+## December 3, 2026 · Halloween repair workspace
+
+Kiro CLI generated the harvest-moon cemetery, Gothic title treatment, keeper symbols and hand-drawn web, thorn and flame decorations. The React form keeps its accessible labels and uses the service’s live availability. Browser checks covered the demo URL, consent validation, keyboard selection of the keepers and responsive layouts from 320 to 1253 pixels wide.
+
+## December 2, 2026 · Repository Autopsy
+
+Kiro CLI wrote the cemetery engraving, keeper seals, role controls and responsive styles. After browser testing it also supplied the corrected cloud outlines and narrow-screen navigation. The workspace uses Canvas 2D and CSS for its atmosphere. The role controls follow the live repair stages and display recorded findings on a completed case.
+
+## December 2, 2026 · Repair laboratory
+
+Kiro CLI generated the Three.js pumpkin lantern, glass reservoir, falling drop and impact ripples. Codex integrated the scene into the React workspace and adapted the interface locally after the approval service reached its limit on a second Kiro call. The production build and workspace checks passed. Browser verification covered the live scene, keyboard role selection, demo repository selection and a saved repair report.
+
+## 2026-12-02 · Séance Chamber
+
+Kiro CLI later wrote the stained-glass spirit windows, the case intake layout, the recent stage trail and the before-and-after check ledger. The windows display recorded diagnosis, proposal and verification details when a case finishes. During rehearsal, a long-running demo rejected submissions because its gateway check reused an expired startup deadline. Kiro supplied the runtime check and its regression tests, including a simulated 24-hour delay.
+
+Kiro CLI generated the interactive spirit deck, its animation styles, the layout for the investigation and report screens, and the demo gateway recovery logic. The generated code was integrated into the existing React workspace and Windows demo launcher. A live run of the pinned public repair fixture reached **Repair verified**. The original build failed, the patched build succeeded, and the original test passed.
+
 Factual summary. Not a verbatim log or transcript.
+
+## December 2, 2026 rehearsal
+
+Kiro CLI 3.8.1 drafted changes to repository intake, final status retries, service health checks, result Q&A, worker polling and the workspace entry. Its proposals were reviewed and tested locally. During the browser rehearsal, the Analyst and Fixer used the signed-in CLI on the pinned public fixture. The original build failed. The patched copy built successfully and passed its original test offline. The verified diff downloaded, the report survived a page reload, and Kiro answered a follow-up question about the test.
 
 ## Account snapshot (observed 2026-11-07)
 

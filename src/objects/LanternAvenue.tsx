@@ -4,11 +4,12 @@ import * as THREE from 'three'
 import { seq } from '../animations/sequence'
 import { batchStaticMeshes } from '../utils/batchStaticMeshes'
 import { groundHeight } from './Ground'
+import { addHarvestTalisman } from './harvestWard'
 
 export const lanternObstacles = Array.from({ length: 10 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * (6.8 + Math.floor(i / 2) * 0.45), z: 9 - Math.floor(i / 2) * 16, radius: 0.45 }))
 
 /** A quiet procession of funeral lanterns leads visitors through the grounds.
- * Shared materials and baked geometry keep the whole avenue to five draw calls. */
+ * The harvest sheaves and ribbons share two batches across the entire avenue. */
 export function LanternAvenue() {
   const group = useRef<THREE.Group>(null)
   const scene = useMemo(() => {
@@ -17,6 +18,8 @@ export function LanternAvenue() {
     const stone = new THREE.MeshStandardMaterial({ color: '#626762', roughness: 0.98 })
     const wax = new THREE.MeshStandardMaterial({ color: '#c8b798', roughness: 0.9 })
     const flame = new THREE.MeshBasicMaterial({ color: '#ffd099', toneMapped: false })
+    const straw = new THREE.MeshStandardMaterial({ color: '#b39660', roughness: .97, side: THREE.DoubleSide })
+    const cloth = new THREE.MeshStandardMaterial({ color: '#713a43', roughness: 1, side: THREE.DoubleSide })
     const size = 64, data = new Uint8Array(size * size * 4)
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const n = (y * size + x) * 4, r = Math.hypot((x - 31.5) / 31.5, (y - 31.5) / 31.5)
@@ -39,8 +42,10 @@ export function LanternAvenue() {
     }
     for (let i = 0; i < 5; i++) for (const side of [-1, 1]) {
       const x = side * (6.8 + i * 0.45), z = 9 - i * 16, y = groundHeight(x, z)
-      add(new THREE.BoxGeometry(0.58, 0.22, 0.58), stone, x, y + 0.11, z)
+      // Sink the footing into the slope while retaining a level seat for the post.
+      add(new THREE.BoxGeometry(0.58, 0.34, 0.58), stone, x, y + 0.05, z)
       add(new THREE.CylinderGeometry(0.055, 0.09, 2.1, 8), iron, x, y + 1.2, z)
+      if (i % 2 === 0) addHarvestTalisman(root, x, y, z, side, i + (side > 0 ? 1 : 0), { iron, straw, cloth })
       add(new THREE.BoxGeometry(0.46, 0.08, 0.46), iron, x, y + 2.26, z)
       const roof = add(new THREE.ConeGeometry(0.4, 0.3, 4), iron, x, y + 2.98, z); roof.rotation.y = Math.PI / 4
       add(new THREE.SphereGeometry(0.06, 8, 6), iron, x, y + 3.18, z)
@@ -51,10 +56,16 @@ export function LanternAvenue() {
       for (const angle of [0, Math.PI / 2]) {
         const halo = add(new THREE.PlaneGeometry(1.8, 1.8), glow, x, y + 2.63, z); halo.rotation.y = angle
       }
-      const pool = add(new THREE.PlaneGeometry(4.5, 4.5), glow, x, y + 0.035, z); pool.rotation.x = -Math.PI / 2
+      const poolGeometry = new THREE.PlaneGeometry(4.5, 4.5, 6, 6)
+      const vertices = poolGeometry.attributes.position
+      for (let v = 0; v < vertices.count; v++) {
+        vertices.setZ(v, groundHeight(x + vertices.getX(v), z - vertices.getY(v)) - y)
+      }
+      const pool = add(poolGeometry, glow, x, y + 0.025, z)
+      pool.rotation.x = -Math.PI / 2
     }
     batchStaticMeshes(root)
-    return { root, texture, materials: [iron, stone, wax, flame, glow] }
+    return { root, texture, materials: [iron, stone, wax, flame, glow, straw, cloth] }
   }, [])
   useFrame(() => { if (group.current) group.current.visible = seq.reveal.gate > 0.15 })
   useEffect(() => () => {

@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import ts from 'typescript'
 import * as THREE from 'three'
+import gsap from 'gsap'
+import { verifyGravePlacements } from './verify-grave-placements.cjs'
 
 // Exercise real scene geometry in Node; only the canvas gradient texture needs a stub.
 const cache = path.resolve('node_modules/.tmp')
@@ -18,6 +20,8 @@ async function compile(sourcePath, outputName, replace = text => text) {
   return import(pathToFileURL(file).href)
 }
 try {
+  await verifyGravePlacements()
+  console.log('Grave bases, soil and moss keep their placements across loading renders.')
   const { ritualCameraDistance } = await compile('src/animations/ritualFraming.ts', 'framing.mjs')
   for (const aspect of [0.45, 0.56, 0.75, 1, 1.78, 2.2]) {
     const distance = ritualCameraDistance(aspect)
@@ -28,7 +32,7 @@ try {
   const overlaySource = await readFile('src/components/OpeningOverlay.tsx', 'utf8')
   assert.ok(!sceneSource.includes('MourningApparition') && !overlaySource.includes('scare-control'), 'Jumpscare must not remain in the experience')
   console.log('Responsive ritual framing and jumpscare removal passed.')
-  const { isVerifiedRepair } = await compile('src/integrations/repairResult.ts', 'repair-result.mjs')
+  const { isVerifiedRepair, setWorkspaceOutcome, getRepairResult } = await compile('src/integrations/repairResult.ts', 'repair-result.mjs')
   assert.equal(isVerifiedRepair(null), false, 'Missing data must never show a revival')
   const verified = { finalStatus: 'success', buildResult: 'passed', testResult: 'passed', verificationResult: 'passed' }
   assert.equal(isVerifiedRepair(verified), true)
@@ -37,6 +41,25 @@ try {
     assert.equal(isVerifiedRepair({ ...verified, [key]: 'failed' }), false)
   }
   console.log('Revival requires verified repair, build, and test success.')
+  const repoUrl = 'https://github.com/example/fixture'
+  const patchedStages = ['build', 'test'].map(stage => ({ stage, status: 'passed' }))
+  const caseResult = { verified: true, outcome: 'repair-verified', patchedStages }
+  setWorkspaceOutcome(caseResult, repoUrl)
+  assert.equal(getRepairResult().repositoryName, 'example/fixture')
+  assert.equal(isVerifiedRepair(getRepairResult()), true)
+  setWorkspaceOutcome({ ...caseResult, patchedStages: patchedStages.slice(0, 1) }, repoUrl)
+  assert.equal(isVerifiedRepair(getRepairResult()), false, 'A missing test cannot trigger the revival')
+  setWorkspaceOutcome({ ...caseResult, verified: false, outcome: 'patch-failed-verification' }, repoUrl)
+  assert.equal(getRepairResult().finalStatus, 'failed')
+  for (const outcome of ['passing', 'source-inspected', 'infrastructure-failed']) {
+    setWorkspaceOutcome(caseResult, repoUrl)
+    setWorkspaceOutcome({ ...caseResult, verified: false, outcome }, repoUrl)
+    assert.equal(getRepairResult(), null, 'An unrelated case must clear a previous revival')
+  }
+  setWorkspaceOutcome(caseResult, repoUrl)
+  setWorkspaceOutcome(null, undefined)
+  assert.equal(getRepairResult(), null, 'Opening a new case must clear the old outcome')
+  console.log('Workspace results, incomplete checks and fresh cases select the correct cemetery ending.')
   const { advanceGraveReading, GRAVE_READING_SECONDS } = await compile('src/animations/graveEncounter.ts', 'encounter.mjs')
   assert.equal(advanceGraveReading(5, 16, 1, 0, 0.05), 0, 'Leaving the clearing resets reading')
   assert.equal(advanceGraveReading(5, 11, 0.2, 0, 0.05), 5, 'Looking away pauses reading')
@@ -48,7 +71,8 @@ try {
     assert.equal(elapsed, GRAVE_READING_SECONDS, 'Ritual starts after reading at a comfortable distance')
   }
   console.log('Reading distance, gaze, movement, and frame pacing passed.')
-  const { createCobwebGeometry } = await compile('src/utils/cobwebGeometry.ts', 'cobweb.mjs')
+  await compile('src/utils/atmosphereSettings.ts', 'atmosphereSettings.mjs')
+  const { createCobwebGeometry } = await compile('src/utils/cobwebGeometry.ts', 'cobweb.mjs', source => source.replace("'./atmosphereSettings'", "'./atmosphereSettings.mjs'"))
   const web = createCobwebGeometry(7, 1.6), repeat = createCobwebGeometry(7, 1.6), different = createCobwebGeometry(8, 1.6)
   assert.deepEqual(web.attributes.position.array, repeat.attributes.position.array, 'Web placement must be stable across reloads')
   assert.notDeepEqual(web.attributes.position.array, different.attributes.position.array, 'Trees should not all carry identical webs')
@@ -72,6 +96,39 @@ try {
   }
   console.log('Individual casting, combined ritual, and success/failure fades passed.')
   const { soulCue, SOUL_STARTS, advanceStoryProgress } = await compile('src/animations/soulChoreography.ts', 'choreography.mjs')
+  // Advance the actual GSAP timelines with a deterministic clock; this test needs no audio device.
+  globalThis.window = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }) })
+  const journey = await compile('src/animations/sequence.ts', 'journey.mjs', source => source
+    .replaceAll('import.meta.env.DEV', 'false')
+    .replace("'./soulChoreography'", "'./choreography.mjs'")
+    .replace("'../integrations/repairResult'", "'./repair-result.mjs'")
+    .replace(/^import .* from '\.\.\/audio\/audioManager'$/m, 'const fadeAmbience = () => {}, getCreakDuration = () => 3, playGateCreak = () => {}, stopGateCreak = () => {}, swellAmbience = () => {}'))
+  function advanceClock(seconds) {
+    const start = gsap.globalTimeline.time()
+    for (let i = 1; i <= seconds * 60; i++) gsap.globalTimeline.time(start + i / 60, false)
+  }
+  journey.playIntro({ title: null, tagline: null, supporting: null, cue: null, chrome: null })
+  journey.startGuidedTour()
+  advanceClock(6)
+  assert.equal(journey.seq.introDone, true)
+  assert.equal(journey.seq.reveal.moon, 1, 'Choosing the tour must finish the moonlight reveal')
+  assert.equal(journey.seq.gateOpen, 1, 'Guided entry opens the gate')
+  journey.startFinalGraveStory()
+  journey.skipToEnding()
+  advanceClock(3)
+  assert.equal(journey.seq.ending.outcome, 'invitation')
+  assert.equal(journey.seq.ending.progress, 1, 'A first visit promptly offers a new case')
+  setWorkspaceOutcome(caseResult, repoUrl)
+  assert.equal(journey.seq.ending.outcome, 'success', 'A measured result can arrive after the invitation')
+  journey.resetExperience()
+  advanceClock(3)
+  assert.equal(journey.seq.ending.started, false)
+  assert.equal(journey.seq.ending.progress, 0)
+  assert.equal(journey.seq.gateOpen, 0, 'Leaving the route clears old gate and ending animations')
+  setWorkspaceOutcome(null, undefined)
+  delete globalThis.window
+  gsap.ticker.sleep()
+  console.log('Guided entry, fresh-case invitation, late verification and route reset passed.')
   for (const start of SOUL_STARTS) {
     for (let i = 0; i <= 240; i++) {
       const cue = soulCue(start + i / 1000, start)

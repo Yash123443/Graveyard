@@ -75,7 +75,7 @@ describe("schema v2 migration", () => {
 
     const db = openDatabase(path);
     try {
-      assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+      assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
       const j = row(db, "j1");
       assert.equal(j["status"], "queued");
       assert.equal(j["attempt_count"], 0);
@@ -90,7 +90,22 @@ describe("schema v2 migration", () => {
     }
   });
 
-  it("re-opening a v2 database is a no-op", () => {
+  it("upgrades a v2 database and indexes replay without losing stored events", () => {
+    const id = newJob(a);
+    a.exec("DROP INDEX idx_job_events_job_seq; PRAGMA user_version = 2");
+    const upgraded = openDatabase(join(dir, "t.sqlite"));
+    try {
+      assert.deepEqual(eventTypes(upgraded, id), ["created"]);
+      const plan = upgraded.prepare(
+        "EXPLAIN QUERY PLAN SELECT seq, event_type, payload FROM job_events WHERE job_id = ? AND seq > ? ORDER BY seq LIMIT ?",
+      ).all(id, 0, 100);
+      assert.ok(plan.some(row => String(row.detail).includes("idx_job_events_job_seq")));
+    } finally {
+      upgraded.close();
+    }
+  });
+
+  it("re-opening the current schema preserves jobs", () => {
     const id = newJob(a);
     a.close();
     const again = openDatabase(join(dir, "t.sqlite"));

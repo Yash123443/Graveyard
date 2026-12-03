@@ -14,6 +14,7 @@ export interface StageRow {
   status: string
   exitCode: number | null
   durationMs: number | null
+  testCounts: { total: number; passed: number; failed: number } | null
 }
 
 export interface DiagnosisModel {
@@ -131,18 +132,18 @@ export interface ResultModel {
 
 const HEADLINES: Record<string, { text: string; tone: Tone }> = {
   pending: { text: 'Not finished', tone: 'neutral' },
-  passing: { text: 'Passing: the original needed no repair', tone: 'ok' },
-  'repair-verified': { text: 'Repair verified in a disposable copy', tone: 'ok' },
+  passing: { text: 'Original checks passed', tone: 'ok' },
+  'repair-verified': { text: 'Repair verified', tone: 'ok' },
   'patch-failed-verification': { text: 'Patch tested and still failing', tone: 'bad' },
-  'failing-with-patch-proposal': { text: 'Failing: unverified patch proposal', tone: 'warn' },
-  'failing-with-diagnosis': { text: 'Failing: diagnosis only', tone: 'warn' },
-  'failing-undiagnosed': { text: 'Failing: no diagnosis, nothing repaired', tone: 'bad' },
+  'failing-with-patch-proposal': { text: 'Proposed patch awaits verification', tone: 'warn' },
+  'failing-with-diagnosis': { text: 'Failure diagnosed', tone: 'warn' },
+  'failing-undiagnosed': { text: 'Repository checks failed', tone: 'bad' },
   'tests-not-run': { text: 'Build passed, tests did not run', tone: 'warn' },
-  'unsupported-repository': { text: 'Outside the supported class, nothing built', tone: 'neutral' },
+  'unsupported-repository': { text: 'Unsupported project configuration', tone: 'neutral' },
   'static-site-audited': { text: 'Static site audit complete', tone: 'neutral' },
   'source-inspected': { text: 'Repository source inspected', tone: 'neutral' },
-  'infrastructure-failed': { text: 'Could not be evaluated (infrastructure)', tone: 'neutral' },
-  'timed-out': { text: 'Timed out (infrastructure)', tone: 'neutral' },
+  'infrastructure-failed': { text: 'Investigation interrupted', tone: 'warn' },
+  'timed-out': { text: 'Investigation timed out', tone: 'warn' },
   cancelled: { text: 'Cancelled', tone: 'neutral' },
   'completed-without-result': { text: 'Completed without a valid result', tone: 'warn' },
 }
@@ -153,7 +154,15 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const strings = (v: unknown, max = 20): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, max).map((x) => x.slice(0, 200)) : []
 
-function stagesOf(v: unknown): StageRow[] {
+function testCountsOf(value: unknown): StageRow['testCounts'] {
+  if (!isRecord(value)) return null
+  const { tests, pass, fail } = value
+  if (typeof tests !== 'number' || typeof pass !== 'number' || typeof fail !== 'number') return null
+  if (![tests, pass, fail].every(n => Number.isSafeInteger(n) && n >= 0) || tests === 0 || pass + fail > tests) return null
+  return { total: tests, passed: pass, failed: fail }
+}
+
+function stagesOf(v: unknown, testCounts?: unknown): StageRow[] {
   const raw = isRecord(v) ? v.stages : null
   if (!Array.isArray(raw)) return []
   const rows: StageRow[] = []
@@ -162,7 +171,8 @@ function stagesOf(v: unknown): StageRow[] {
     const stage = str(s.stage, 40)
     const status = str(s.status, 40)
     if (stage === null || status === null) continue
-    rows.push({ stage, status, exitCode: num(s.exitCode), durationMs: num(s.durationMs) })
+    rows.push({ stage, status, exitCode: num(s.exitCode), durationMs: num(s.durationMs),
+      testCounts: stage === 'test' && (status === 'passed' || status === 'failed') ? testCountsOf(testCounts) : null })
   }
   return rows
 }
@@ -197,9 +207,10 @@ function verificationOf(v: unknown): VerificationModel | null {
 
 /** The diff is offered for saving only when every independent signal agrees that the repair was verified. */
 function confirmedDiff(view: ResultView, result: Record<string, unknown> | null): string | null {
-  if (view.outcome !== 'repair-verified' || view.repair.verified !== true) return null
+  if (!view.terminal || view.status !== 'completed' || view.outcome !== 'repair-verified') return null
+  if (!view.repair.verified || !view.repair.patchProposed || view.repair.patchApplied) return null
   if (typeof view.verifiedDiff !== 'string' || view.verifiedDiff === '') return null
-  if (result === null) return null
+  if (!result || !isRecord(result.fixer) || result.fixer.status !== 'ok' || result.fixer.diff !== view.verifiedDiff) return null
   const v = result.verification
   if (!isRecord(v) || v.status !== 'verified' || v.originalModified !== false) return null
   const patched = v.patched
@@ -345,7 +356,7 @@ export function buildResultModel(view: ResultView): ResultModel {
   const result = view.result
   const diff = confirmedDiff(view, result)
   const verification = result === null ? null : verificationOf(result.verification)
-  const patched = result !== null && isRecord(result.verification) ? stagesOf(result.verification.patched) : []
+  const patched = result !== null && isRecord(result.verification) ? stagesOf(result.verification.patched, result.verification.testCounts) : []
   const analysis = result !== null && isRecord(result.analysis) ? result.analysis : null
   const staticAudit = view.outcome === 'static-site-audited' ? staticAuditOf(result) : null
   const findings: string[] = []
@@ -354,17 +365,16 @@ export function buildResultModel(view: ResultView): ResultModel {
       if (!isRecord(f)) continue
       const code = str(f.code, 60)
       const detail = str(f.detail, 240)
-      if (code !== null) findings.push(detail === null ? code : `${code}: ${detail}`)
+      if (detail || code) findings.push(detail || code!.replaceAll('-', ' '))
     }
   }
   return {
     outcome: view.outcome,
     headline: diff !== null ? head.text : view.outcome === 'repair-verified' ? 'Repair claim could not be confirmed' : head.text,
     tone: diff !== null ? head.tone : view.outcome === 'repair-verified' ? 'warn' : head.tone,
-    summary:
-      view.outcome === 'repair-verified' && diff === null
-        ? 'The backend reported a verified repair, but this page could not confirm the verification record. Treat it as unverified; no diff is offered.'
-        : view.summary,
+    summary: view.outcome !== 'repair-verified' ? view.summary : diff
+      ? 'The patched copy built successfully and passed the original tests. Download the patch to apply it to your repository.'
+      : 'We could not confirm this repair from the recorded checks.',
     verified: diff !== null,
     baselineStages: result === null ? [] : stagesOf(result.pipeline),
     patchedStages: patched,
@@ -378,7 +388,7 @@ export function buildResultModel(view: ResultView): ResultModel {
     siteClassification: view.outcome === 'source-inspected' ? siteClassificationOf(result) : null,
     projectSummary: view.outcome === 'source-inspected' ? projectSummaryOf(result) : null,
     kiroReview: view.outcome === 'source-inspected' ? kiroReviewOf(result) : null,
-    infrastructure: view.infrastructure ? `${view.infrastructure.kind}: ${view.infrastructure.message}`.slice(0, 400) : null,
+    infrastructure: view.infrastructure?.message.slice(0, 400) ?? null,
     notes: result === null ? [] : strings(result.notes, 6),
   }
 }

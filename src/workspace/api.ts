@@ -35,10 +35,16 @@ export class ApiError extends Error {
 export const isTransient = (error: unknown) => error instanceof ApiError && (error.network || error.status >= 500)
 
 const TOKEN_RE = /^[0-9a-f]{64}$/
-const REPO_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 export const isValidToken = (value: unknown): value is string => typeof value === 'string' && TOKEN_RE.test(value)
-export const looksLikeRepoUrl = (value: string) => REPO_RE.test(value)
+export function looksLikeRepoUrl(value: string): boolean {
+  const prefix = 'https://github.com/'
+  if (value.length > 1024 || /\s/.test(value) || !value.startsWith(prefix)) return false
+  const parts = value.slice(prefix.length).replace(/\.git$/, '').split('/')
+  if (parts.length !== 2) return false
+  const [owner, repo] = parts
+  return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(owner) && /^[A-Za-z0-9_.-]+$/.test(repo) && repo !== '.' && repo !== '..'
+}
 
 export const authHeaders = (token: string): Record<string, string> => ({ Authorization: `Bearer ${token}` })
 
@@ -185,6 +191,10 @@ export function describeError(error: unknown): string {
       return error.retryAfterSeconds
         ? `The backend is busy. Try again in about ${error.retryAfterSeconds} seconds.`
         : 'The backend is rate-limiting requests. Try again shortly.'
+    case 503:
+      return error.message.includes('repository gateways')
+        ? 'The connection to the repository is unavailable. Try again shortly.'
+        : 'The repair service is temporarily unavailable. Try again shortly.'
     default:
       return error.status >= 500 ? 'The backend reported a server error. Try again shortly.' : error.message
   }

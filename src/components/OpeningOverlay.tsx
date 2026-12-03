@@ -6,17 +6,29 @@ import { graveStories } from '../objects/graveStories'
 import { GRAVE_READING_SECONDS } from '../animations/graveEncounter'
 import { soulCue, SOUL_STARTS } from '../animations/soulChoreography'
 
+const keepers = [
+  { role: 'ANALYST — INVESTIGATING', line: '“Let me discover what killed it.”', task: 'Read the dependency history. Find the change that broke the build.', ink: '#a9efff', rim: 'rgba(169,239,255,.7)' },
+  { role: 'FIXER — REPAIRING', line: '“Let me bring it back.”', task: 'Repair the broken dependencies. Rebuild what was left behind.', ink: '#ffbe7a', rim: 'rgba(255,176,91,.75)' },
+  { role: 'TESTER — VERIFYING', line: '“But first, let me prove it’s alive.”', task: 'Run the project’s build and tests before calling it alive.', ink: '#e0a0ff', rim: 'rgba(222,131,255,.75)' },
+]
+
+function writeText(node: HTMLElement | null, value: string) {
+  if (node && node.textContent !== value) node.textContent = value
+}
+
 function SoundControl() {
   const status = useSyncExternalStore(subscribeAudio, getAudioStatus)
-  const label = status === 'on' ? 'SOUND ON' : status === 'muted' ? 'SOUND OFF' : 'ENABLE SOUND'
+  const label = { on: 'SOUND ON', muted: 'SOUND OFF', locked: 'ENABLE SOUND', retry: 'RETRY SOUND' }[status]
+  const action = status === 'on' ? 'Mute atmosphere' : status === 'retry' ? 'Retry atmosphere playback' : 'Unmute atmosphere'
   return (
     <button
-      className={`audio-control audio-control--${status}`}
+      className={`audio-control audio-control--${status} halloween-button halloween-button--compact`}
       type="button"
       aria-pressed={status === 'on'}
-      aria-label={status === 'on' ? 'Mute atmosphere' : 'Unmute atmosphere'}
+      aria-label={action}
+      title={status === 'retry' ? 'Sound could not start. Select to retry playback.' : action}
       onClick={() => {
-        if (status === 'locked') unlockAudio()
+        if (status === 'locked' || status === 'retry') unlockAudio(true)
         else toggleAudio()
       }}
     >
@@ -26,7 +38,7 @@ function SoundControl() {
         <i />
         <i />
       </span>
-      <span>{label}</span>
+      <span className="halloween-button__label">{label}</span>
     </button>
   )
 }
@@ -59,6 +71,7 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
   const finaleSubhead = useRef<HTMLParagraphElement>(null)
   const finaleStatus = useRef<HTMLParagraphElement>(null)
   const tourControls = useRef<HTMLDivElement>(null)
+  const tourActionLabel = useRef<HTMLSpanElement>(null)
   const explorePad = useRef<HTMLDivElement>(null)
   const nearbyTrace = useRef<HTMLDivElement>(null)
   const nearbyName = useRef<HTMLElement>(null)
@@ -82,12 +95,15 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
     }
   }, [ready])
 
-  // per-frame DOM sync (veil + scroll-linked typography)
+  // Narrative text and meters update independently of the 3D animation.
   useEffect(() => {
     let raf = 0
     let lastChapter = ''
-    const tick = () => {
-      const repairResult = getRepairResult()
+    let lastPaint = -Infinity
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick)
+      if (now - lastPaint < 1000 / 30 - 1) return
+      lastPaint = now
       if (veil.current) veil.current.style.opacity = String(seq.reveal.veil)
       const s = seq.scroll
       if (copy.current) {
@@ -103,7 +119,7 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
       const recordIn = mainFocus
       const recordOut = smoothstep(2.5, 3.2, seq.exploration.readingSeconds)
       if (readingFill.current) readingFill.current.style.transform = `scaleX(${Math.min(1, seq.exploration.readingSeconds / GRAVE_READING_SECONDS)})`
-      if (readingLabel.current) readingLabel.current.textContent = seq.exploration.readingSeconds > 0 ? 'READ THE RECORD · THE RITUAL FOLLOWS' : 'FACE THE GRAVE · PAUSE TO AWAKEN THE KEEPERS'
+      writeText(readingLabel.current, seq.exploration.readingSeconds > 0 ? 'READ THE RECORD · THE RITUAL FOLLOWS' : 'FACE THE GRAVE · PAUSE TO AWAKEN THE KEEPERS')
       const encounterFade = 1 - smoothstep(0, 0.035, seq.exploration.storyProgress)
       const storyFade = 1 - smoothstep(0.03, 0.22, seq.ending.progress)
       if (graveRecord.current) {
@@ -124,51 +140,40 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
         const alpha = smoothstep(3.2, 3.8, seq.exploration.readingSeconds) * storyFade * encounterFade
         graveStoryLine.current.style.opacity = String(alpha)
         const cue = graveStoryLine.current.querySelector('small')
-        if (cue) cue.textContent = seq.exploration.readingSeconds >= 5 ? 'THE KEEPERS AWAKEN IN ' + Math.max(1, Math.ceil(GRAVE_READING_SECONDS - seq.exploration.readingSeconds)) + ' · KEEP WATCHING' : 'THE CAUSE IS BURIED HERE · THE RITUAL IS NEXT'
+        writeText(cue, seq.exploration.readingSeconds >= 5 ? 'THE KEEPERS AWAKEN IN ' + Math.max(1, Math.ceil(GRAVE_READING_SECONDS - seq.exploration.readingSeconds)) + ' · KEEP WATCHING' : 'THE CAUSE IS BURIED HERE · THE RITUAL IS NEXT')
       }
       if (tourControls.current) {
         const visible = ((seq.exploration.storyStarted && seq.exploration.storyProgress > 0.08) || (seq.guided && seq.exploration.entered && !seq.exploration.storyStarted && seq.exploration.nearMain < 0.75)) && !seq.ending.started
         tourControls.current.style.visibility = visible ? 'visible' : 'hidden'
-        const action = tourControls.current.firstElementChild
-        if (action) action.textContent = seq.exploration.storyStarted ? 'Skip to outcome' : 'Take control'
+        const label = seq.exploration.storyStarted ? 'Skip to outcome' : 'Take control'
+        if (tourActionLabel.current && tourActionLabel.current.textContent !== label) tourActionLabel.current.textContent = label
       }
       const story = seq.exploration.storyProgress
       const agent = story >= 0.48 ? 2 : story >= 0.24 ? 1 : 0
-      const lines = ['Let me discover what killed it.', 'Let me bring it back.', 'But first, let me prove it\'s alive.']
-      const statuses = ['ANALYST — INVESTIGATING', 'FIXER — REPAIRING', 'TESTER — VERIFYING']
-      const purposes = [
-        'Read the dependency history. Find the change that broke the build.',
-        'Repair the broken dependencies. Rebuild what was left behind.',
-        'Run the project’s build and tests before calling it alive.',
-      ]
+      const keeper = keepers[agent]
       const showAgent = soulCue(story, SOUL_STARTS[agent]).caption * storyFade
       if (agentPanel.current) {
         agentPanel.current.style.opacity = String(showAgent)
         agentPanel.current.style.transform = `translate3d(0, ${(1 - showAgent) * 18}px, 0)`
-        agentPanel.current.style.borderColor = ['rgba(169,239,255,.7)', 'rgba(255,176,91,.75)', 'rgba(222,131,255,.75)'][agent]
+        agentPanel.current.style.borderColor = keeper.rim
       }
-      if (agentName.current) agentName.current.style.color = ['#a9efff', '#ffbe7a', '#e0a0ff'][agent]
-      if (agentName.current && agentName.current.textContent !== statuses[agent]) agentName.current.textContent = statuses[agent]
-      if (agentLine.current && agentLine.current.textContent !== `“${lines[agent]}”`) agentLine.current.textContent = `“${lines[agent]}”`
-      if (agentPurpose.current && agentPurpose.current.textContent !== purposes[agent]) agentPurpose.current.textContent = purposes[agent]
+      if (agentName.current) agentName.current.style.color = keeper.ink
+      writeText(agentName.current, keeper.role)
+      writeText(agentLine.current, keeper.line)
+      writeText(agentPurpose.current, keeper.task)
       if (timeline.current) timeline.current.style.opacity = String((agent === 0 ? smoothstep(0.12, 0.17, story) * (1 - smoothstep(0.21, 0.26, story)) : 0) * storyFade)
       const endingProgress = seq.ending.progress
       const finalAlpha = seq.ending.started ? smoothstep(seq.ending.outcome === 'success' ? 0.96 : 0.78, 1, endingProgress) : 0
       if (finale.current) { finale.current.style.opacity = String(finalAlpha); finale.current.style.visibility = finalAlpha > 0.01 ? 'visible' : 'hidden' }
       if (chrome.current && seq.ending.started) chrome.current.style.opacity = String(1 - smoothstep(0.78, 0.9, endingProgress))
-      if (finaleHeadline.current) {
-        finaleHeadline.current.textContent = seq.ending.outcome === 'success' ? 'IT’S ALIVE!' : 'THE GRAVE REMAINS CLOSED'
+      if (seq.ending.started) {
+        const result = getRepairResult()
+        const success = seq.ending.outcome === 'success'
+        const attempted = seq.ending.outcome === 'failure'
+        writeText(finaleHeadline.current, success ? 'IT’S ALIVE!' : attempted ? 'THE GRAVE REMAINS CLOSED' : 'OPEN A CASE')
+        writeText(finaleStatus.current, success ? 'REPAIR VERIFIED' : attempted ? 'REPAIR UNVERIFIED' : 'THE KEEPERS ARE READY')
+        writeText(finaleSubhead.current, success ? `${result?.repositoryName || 'The repaired project'} passed its build and original tests.` : attempted ? 'The repair could not be verified. The investigation report has the findings.' : 'Bring a repository to the keepers. Trace the failed build, examine the patch and see if it passes.')
       }
-      if (finaleSubhead.current) finaleSubhead.current.textContent = seq.ending.outcome === 'success'
-        ? 'The project’s soul has returned. One more repository lives again.'
-        : 'The repository’s state could not be verified.'
-      if (finaleStatus.current) finaleStatus.current.textContent = seq.ending.outcome === 'pending'
-        ? 'AWAITING BACKEND VERIFICATION'
-        : seq.ending.outcome === 'success'
-          ? 'REPAIR AND VERIFICATION CONFIRMED'
-          : repairResult?.finalStatus === 'failed' || repairResult?.finalStatus === 'partial'
-            ? `BACKEND STATUS: ${repairResult.finalStatus.toUpperCase()}`
-            : 'REPAIR NOT VERIFIED · NO RESULT'
       if (explorePad.current) {
         explorePad.current.classList.toggle('is-reading', seq.exploration.nearMain > 0.75)
         const cinematicLock = smoothstep(0.01, 0.08, seq.exploration.storyProgress)
@@ -194,23 +199,30 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
         const panelFocus = ordinaryFocus * storyFade
         nearbyTrace.current.style.opacity = String(panelFocus)
       }
-      if (exploreTitle.current) exploreTitle.current.textContent = seq.guided ? 'GUIDED WALK · FOLLOWING THE LANTERNS' : visited.current.size ? `MEMORIES FOUND · ${visited.current.size} / ${graveStories.length}` : 'EXPLORE THE GROUNDS'
+      writeText(exploreTitle.current, seq.guided ? 'GUIDED WALK · FOLLOWING THE LANTERNS' : visited.current.size ? `MEMORIES FOUND · ${visited.current.size} / ${graveStories.length}` : 'EXPLORE THE GROUNDS')
       // Invisible narrative layers must also leave the accessibility tree.
       for (const panel of [graveRecord.current, epitaph.current, graveStoryLine.current, agentPanel.current, timeline.current, nearbyTrace.current]) {
         if (!panel) continue
         const hidden = Number(panel.style.opacity || 0) < 0.02
         panel.style.visibility = hidden ? 'hidden' : 'visible'
-        panel.setAttribute('aria-hidden', String(hidden))
+        if (panel.getAttribute('aria-hidden') !== String(hidden)) panel.setAttribute('aria-hidden', String(hidden))
       }
       const next = seq.ending.started ? 'V — THE VERDICT' : seq.exploration.storyStarted ? 'IV — THE KEEPERS' : seq.exploration.nearMain > 0.75 ? 'III — THE FORGOTTEN GRAVE' : s < 0.5 ? 'I — THE GATE' : 'II — THE GROUNDS'
       if (chapter.current && next !== lastChapter) {
         chapter.current.textContent = next
         lastChapter = next
       }
-      raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    function syncVisibility() {
+      cancelAnimationFrame(raf)
+      if (!document.hidden) raf = requestAnimationFrame(tick)
+    }
+    syncVisibility()
+    document.addEventListener('visibilitychange', syncVisibility)
+    return () => {
+      cancelAnimationFrame(raf)
+      document.removeEventListener('visibilitychange', syncVisibility)
+    }
   }, [])
 
   return (
@@ -226,13 +238,20 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
         <p ref={supporting} className="opening-copy__supporting">
           Some repositories don&apos;t get deleted. They just stop breathing.
         </p>
-        <button ref={cue} className="opening-copy__cue" type="button" onClick={() => nudgeScroll(0.54)} aria-label="Enter the graveyard">
-          <span>ENTER THE GRAVEYARD</span>
-          <span className="opening-copy__cue-line" aria-hidden="true" />
+        <button ref={cue} className="opening-copy__cue halloween-button" type="button" onClick={() => nudgeScroll(0.54)} aria-label="Enter the graveyard">
+          <span className="halloween-button__label">ENTER THE GRAVEYARD</span>
         </button>
-        <button className="guided-entry" type="button" onClick={() => { unlockAudio(); startGuidedTour() }}>TAKE THE GUIDED TOUR <span>Follow the lanterns · read the grave · witness the ritual</span></button>
+        <div className="opening-actions">
+          <button className="guided-entry halloween-button halloween-button--compact" type="button" aria-describedby="tour-guide-hint" onClick={() => { unlockAudio(); startGuidedTour() }}><span className="halloween-button__label">Take the guided tour</span></button>
+          <a className="intro-workspace-link halloween-button halloween-button--compact" href="#/workspace"><span className="halloween-button__label">Open repair workspace</span></a>
+        </div>
+        <p className="tour-guide-hint" id="tour-guide-hint">Follow the lanterns · read the grave · witness the ritual</p>
       </section>
-      <div ref={tourControls} className="tour-controls" style={{ visibility: 'hidden' }}><button type="button" onClick={() => { if (seq.exploration.storyStarted) skipToEnding(); else seq.guided = false }}>Skip to outcome</button></div>
+      <div ref={tourControls} className="tour-controls" style={{ visibility: 'hidden' }}>
+        <button className="halloween-button halloween-button--compact" type="button" onClick={() => { if (seq.exploration.storyStarted) skipToEnding(); else seq.guided = false }}>
+          <span ref={tourActionLabel} className="halloween-button__label">Skip to outcome</span>
+        </button>
+      </div>
 
       <div ref={chrome} className="chrome" style={{ opacity: 0 }}>
         <span className="chrome__chapter" ref={chapter}>
@@ -267,12 +286,12 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
         <span className="explore-pad__guide"><b>W A S D</b> MOVE · <b>MOUSE</b> LOOK · <b>ESC</b> RELEASE</span>
         <span className="explore-pad__hint">Follow the lanterns to the old tree.</span>
         <div className="explore-pad__keys">
-          <button type="button" aria-label="Look left" onClick={() => turnRoam(-0.18)}>↶</button>
-          <button type="button" aria-label="Move forward" onClick={() => moveRoam(0, -2)}>↑</button>
-          <button type="button" aria-label="Look right" onClick={() => turnRoam(0.18)}>↷</button>
-          <button type="button" aria-label="Move left" onClick={() => moveRoam(-2, 0)}>←</button>
-          <button type="button" aria-label="Move backward" onClick={() => moveRoam(0, 2)}>↓</button>
-          <button type="button" aria-label="Move right" onClick={() => moveRoam(2, 0)}>→</button>
+          <button className="halloween-button halloween-button--icon" type="button" aria-label="Look left" onClick={() => turnRoam(-0.18)}>↶</button>
+          <button className="halloween-button halloween-button--icon" type="button" aria-label="Move forward" onClick={() => moveRoam(0, -2)}>↑</button>
+          <button className="halloween-button halloween-button--icon" type="button" aria-label="Look right" onClick={() => turnRoam(0.18)}>↷</button>
+          <button className="halloween-button halloween-button--icon" type="button" aria-label="Move left" onClick={() => moveRoam(-2, 0)}>←</button>
+          <button className="halloween-button halloween-button--icon" type="button" aria-label="Move backward" onClick={() => moveRoam(0, 2)}>↓</button>
+          <button className="halloween-button halloween-button--icon" type="button" aria-label="Move right" onClick={() => moveRoam(2, 0)}>→</button>
         </div>
       </div>
       <section ref={nearbyTrace} className="nearby-trace grave-story-panel" aria-live="polite" aria-label="Discovered grave story">
@@ -284,12 +303,14 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
         <small>FICTIONAL CEMETERY STORY</small>
       </section>
       <section ref={finale} className="finale" aria-live="polite">
-        <p ref={finaleStatus} className="finale__status">AWAITING BACKEND VERIFICATION</p>
-        <h2 ref={finaleHeadline}>THE GRAVE REMAINS CLOSED</h2>
-        <p ref={finaleSubhead}>No verified repair result was received.</p>
+        <p ref={finaleStatus} className="finale__status">THE KEEPERS ARE READY</p>
+        <h2 ref={finaleHeadline}>OPEN A CASE</h2>
+        <p ref={finaleSubhead}>Bring a repository to the keepers. Trace the failed build, examine the patch and see if it passes.</p>
         <div className="finale__last-word">EVERY DEAD REPO HAS A CAUSE OF DEATH.<span>Some deserve a second life.</span></div>
-        <a className="github-connect" href="#/workspace">OPEN REPAIR WORKSPACE</a>
-        <button className="replay-experience" type="button" onClick={() => window.location.assign(window.location.pathname)}>EXPLORE AGAIN</button>
+        <div className="finale-actions">
+          <a className="github-connect halloween-button" href="#/workspace"><span className="halloween-button__label">Open repair workspace</span></a>
+          <button className="replay-experience halloween-button halloween-button--compact" type="button" onClick={() => window.location.assign(window.location.pathname)}><span className="halloween-button__label">Explore again</span></button>
+        </div>
       </section>
       <SoundControl />
     </>

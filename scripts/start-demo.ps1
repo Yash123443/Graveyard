@@ -238,7 +238,11 @@ try {
   $env:GRAVEYARD_GITHUB_E2E_SUPPORTED_COMMIT = $TargetCommit
   $env:GRAVEYARD_BROWSER_DEMO                = '1'
   $env:GRAVEYARD_DEMO_PORT                   = [string]$Port
-  [Environment]::SetEnvironmentVariable('GRAVEYARD_DEMO_TRACEWISE_IMAGE', $tracewiseImage, 'Process')
+  if ($Tracewise) {
+    $env:GRAVEYARD_DEMO_TRACEWISE_IMAGE = $tracewiseImage
+  } else {
+    Remove-Item Env:GRAVEYARD_DEMO_TRACEWISE_IMAGE -ErrorAction SilentlyContinue
+  }
   Remove-Item Env:GRAVEYARD_GITHUB_E2E_STATIC -ErrorAction SilentlyContinue
   if ($RunEligiblePublic) {
     $env:GRAVEYARD_DEMO_RUN_ELIGIBLE_PUBLIC = '1'
@@ -268,6 +272,12 @@ try {
 }
 finally {
   Pop-Location
-  foreach ($v in $vars) { [Environment]::SetEnvironmentVariable($v, $saved[$v], 'Process') }
+  foreach ($v in $vars) {
+    if ($null -eq $saved[$v]) {
+      Remove-Item "Env:$v" -ErrorAction SilentlyContinue
+    } else {
+      [Environment]::SetEnvironmentVariable($v, $saved[$v], 'Process')
+    }
+  }
 }
 exit $code

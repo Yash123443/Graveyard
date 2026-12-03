@@ -1,0 +1,269 @@
+@font-face {
+  font-family: "Pirata One";
+  src: url("/fonts/pirata-one/pirata-one-latin-400-normal.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+.ws-scroll {
+  --gy-void: #09070d;
+  --gy-cream: #efe3c4;
+  --gy-ivory: #f1e9d2;
+  --gy-amber: #ffb347;
+  --gy-orange: #ff8a2a;
+  --gy-honey: #f3b13e;
+  --gy-line: rgba(232, 150, 60, 0.28);
+  --gy-serif: Georgia, "Times New Roman", "Iowan Old Style", serif;
+  --gy-display: "Pirata One", "Germania One", Georgia, serif;
+}
+
+
+/* ---------- HalloweenMark ---------- */
+.halloween-mark {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  overflow: visible;
+  vertical-align: -0.125em;
+  color: currentColor;
+}
+
+/* ---------- HauntedTitle ---------- */
+.ws-scroll .folio-heading h1.haunted-title {
+  --ht-baseline: 0.86em;   /* where a letter's baseline sits inside its inline box */
+  --ht-descender: 1.06em;  /* where p / y tails end */
+  --ht-fill:
+    radial-gradient(120% 90% at 30% 35%, rgba(255, 214, 120, .22), transparent 60%),
+    radial-gradient(circle at 17% 23%, rgba(90, 48, 8, .25) 0 .6px, transparent 1.1px),
+    radial-gradient(circle at 71% 64%, rgba(255, 226, 150, .18) 0 .5px, transparent 1px),
+    linear-gradient(180deg, #ffdf87 0%, #f8c15d 38%, #eda742 66%, #eeac4a 100%);
+  margin: 0;
+  font-family: var(--gy-display);
+  font-size: clamp(48px, 6.5vw, 86px);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: .95;
+  letter-spacing: -.02em;
+  text-transform: none;
+  color: var(--gy-honey);
+  user-select: text;
+  filter: drop-shadow(0 .025em 0 #502704) drop-shadow(0 0 .08em rgba(255,150,30,.32));
+}
+
+.haunted-line {
+  display: block;
+  position: relative;
+  white-space: nowrap;
+  color: var(--gy-honey);
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .haunted-line,
+  .haunted-drip {
+    background-image: var(--ht-fill);
+    background-size: 100% 100%, 7px 7px, 11px 11px, 100% 100%;
+    background-repeat: no-repeat, repeat, repeat, no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: .014em #ca8c3a;
+    paint-order: stroke fill;
+  }
+  /* Positioned letters cannot share the parent's text clip, so they repeat the fill. */
+  .haunted-drip {
+    background-size: 100% 100%, 7px 7px, 11px 11px, 100% 1.02em;
+    background-position: 0 0, 0 0, 0 0, 0 0;
+  }
+}
+
+.haunted-drip {
+  position: relative;
+  --drip-top: var(--ht-baseline);
+  --drip-x: 50%;
+  --drip-len: 0.22em;
+  --drip-w: 0.09em;
+}
+.haunted-drip--desc { --drip-top: var(--ht-descender); }
+
+.haunted-drip::before,
+.haunted-drip::after {
+  content: "";
+  position: absolute;
+  left: var(--drip-x);
+  pointer-events: none;
+  -webkit-text-fill-color: initial;
+}
+/* tapering stem */
+.haunted-drip::before {
+  top: calc(var(--drip-top) - 0.03em);
+  width: var(--drip-w);
+  height: var(--drip-len);
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #e19a22 0%, #f6bd45 45%, #f9cf6a 100%);
+  clip-path: polygon(0 0, 100% 0, 66% 78%, 56% 100%, 44% 100%, 34% 78%);
+}
+/* bead at the tip */
+.haunted-drip::after {
+  top: calc(var(--drip-top) + var(--drip-len) - 0.045em);
+  width: calc(var(--drip-w) * 0.92);
+  height: calc(var(--drip-w) * 1.1);
+  transform: translateX(-50%);
+  border-radius: 50% 50% 55% 55% / 45% 45% 60% 60%;
+  background: radial-gradient(circle at 35% 30%, #fff0b4, #f2ac2e 55%, #b76a10);
+}
+
+.haunted-drip--r  { --drip-x: 80%; --drip-len: 0.2em; }
+.haunted-drip--y1 { --drip-x: 40%; --drip-len: 0.26em; --drip-w: 0.08em; }
+.haunted-drip--a  { --drip-x: 83%; --drip-len: 0.3em; }
+.haunted-drip--p  { --drip-x: 26%; --drip-len: 0.22em; --drip-w: 0.08em; }
+
+.ws-field-frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 2px;
+  background: rgba(9, 7, 13, 0.74);
+  border: 1px solid rgba(214, 150, 60, 0.5);
+  border-radius: 3px;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+.ws-field-frame:focus-within {
+  border-color: var(--gy-amber);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 179, 71, 0.3), 0 0 16px rgba(255, 140, 30, 0.2);
+}
+.ws-field-frame > [aria-hidden="true"] {
+  position: absolute;
+  pointer-events: none;
+}
+.ws-field-frame input.ws-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #f6ebd0;
+  font: 15px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.ws-field-frame input.ws-input::placeholder {
+  color: rgba(230, 210, 170, 0.45);
+}
+.ws-field-frame input.ws-input:focus-visible {
+  outline: 2px solid var(--gy-amber);
+  outline-offset: -2px;
+}
+
+.ws-button.haunted-submit {
+  position: relative;
+  width: fit-content;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 1.5px solid #e8791c;
+  border-radius: 3px;
+  background:
+    radial-gradient(120% 150% at 50% 0%, rgba(255, 120, 20, 0.16), transparent 60%),
+    linear-gradient(#130a0a, #060406);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.8), 0 0 14px rgba(232, 121, 28, 0.22);
+  color: #ffb86b;
+  transition: box-shadow 160ms ease, border-color 160ms ease;
+}
+.ws-button.haunted-submit .button-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  font-size: .78rem;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+.ws-button.haunted-submit .halloween-mark {
+  width: 16px;
+  height: 16px;
+  color: #ff9a2e;
+  filter: drop-shadow(0 0 6px rgba(255, 140, 30, 0.9));
+}
+.ws-button.haunted-submit:hover:not(:disabled) {
+  border-color: #ffae4a;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.8), 0 0 22px rgba(255, 140, 30, 0.4);
+}
+.ws-button.haunted-submit:active:not(:disabled) { transform: translateY(1px); }
+.ws-button.haunted-submit:disabled {
+  filter: grayscale(0.4);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.8);
+}
+
+.ws-scroll { background: radial-gradient(ellipse at 37% 82%, #18111b55, transparent 65%), var(--gy-void); }
+.ws-scroll .sanctum-bar { background: #09080dee; border-bottom-color: #48404b; }
+.ws-scroll .ws-bar-inner { position: relative; min-height: 55px; padding-block: 0; isolation: isolate; }
+.ws-scroll .sanctum-brand, .ws-scroll .ws-navigation { position: relative; z-index: 1; }
+.ws-scroll .sanctum-brand { gap: .36rem; text-transform: uppercase; color: #eddec6; font: 700 1.25rem/1 var(--gy-serif); letter-spacing: .015em; }
+.ws-scroll .sanctum-brand .halloween-mark { width: 24px; height: 24px; }
+.ws-scroll .ws-service { gap: .38rem; color: #c9b69f; font: 600 .8rem/1.2 var(--sans); }
+.ws-scroll .ws-service::before { content: none; }
+.ws-scroll .ws-service .halloween-mark { width: 23px; height: 23px; color: currentColor; filter: drop-shadow(0 0 5px #ec760662); }
+.service-dot { width: .45rem; height: .45rem; border-radius: 50%; background: currentColor; }
+.ws-scroll .ws-service[data-state="online"] { color: #f3a05f; }
+.ws-scroll .ws-service[data-state="online"] .service-dot { box-shadow: 0 0 .6rem #ff9638a0; }
+.ws-scroll .ws-service[data-state="offline"] { color: #e2aba3; }
+.ws-scroll .sanctum-main, .ws-scroll .ws-bar-inner { max-width: 1253px; padding-inline: clamp(1rem,4vw,3.15rem); }
+.ws-scroll .sanctum-hero { grid-template-columns: minmax(0,1.27fr) minmax(0,1fr); column-gap: clamp(1.1rem,3.55vw,2.85rem); row-gap: 1rem; }
+.ws-scroll .sanctum-content .folio-landscape { height: clamp(235px,27.5vw,365px); }
+.ws-scroll .sanctum-content .folio-landscape canvas { object-position: right 57%; }
+.ws-scroll .sanctum-content .folio-heading { width: 43%; left: clamp(1.1rem,3.65vw,3.1rem); transform: translateY(-55%); }
+.ws-scroll .sanctum-intro { max-width: 39ch; margin-top: 1.05rem; color: #efdfc4; line-height: 1.46; }
+.ws-scroll .ws-kicker { color: #d9a377; }
+.ws-scroll .intake-bench, .ws-scroll .repair-bench, .ws-scroll .spirit-inscription { position: relative; isolation: isolate; }
+.ws-scroll .intake-bench { padding: clamp(1.15rem,2.1vw,1.75rem); border: 1px solid #956241; background: radial-gradient(ellipse at 0 0,#6d3b144d,transparent 60%),linear-gradient(112deg,#241a11 0%,#131412 65%,#1a2c1c 100%); }
+.ws-scroll .intake-bench h2, .ws-scroll .intake-bench form, .ws-scroll .bench-top, .ws-scroll .station-row { position: relative; z-index: 1; }
+.ws-scroll .intake-bench h2, .ws-scroll .bench-top h2 { color: #f4e1b7; }
+.ws-scroll .intake-bench h2 { margin-bottom: 1.1rem; }
+.ws-scroll .intake-bench .ws-hint:not([role="alert"]) { color: #b9aa90; }
+.ws-scroll .ws-check { color: #f0e2c7; }
+.ws-scroll .ws-check input { accent-color: #97bf66; }
+.ws-scroll .ws-field-frame input::placeholder { color: #a99d89; }
+.ws-scroll .ws-field-frame:has([aria-invalid="true"]) { outline: 2px solid var(--ws-bad); outline-offset: 2px; }
+.ws-scroll .repair-bench { border-top: 1px solid #836446; padding: 1.3rem 0 0; background: radial-gradient(ellipse at 85% 45%,#37213c43,transparent 72%); }
+.ws-scroll .bench-top { min-height: 2.2rem; }
+.ws-scroll .station-switch { min-height: clamp(3.55rem,5.12vw,4.1rem); padding-left: .55rem; color: #f4e5c2; }
+.ws-scroll .station-switch .halloween-mark { width: 43px; height: 43px; color: #ffda85; filter: drop-shadow(0 0 4px #fcb54652); }
+.ws-scroll .station-switch[aria-pressed="true"] { box-shadow: inset 2px 0 #bb91dd; border-bottom-color: #aa83be; background: linear-gradient(90deg,#54335f60,#251b3280 60%,transparent); }
+.ws-scroll .station-switch[aria-pressed="true"] .halloween-mark { filter: drop-shadow(0 0 6px #fdda5e99); }
+.ws-scroll .keeper-name strong { color: #f4e0af; letter-spacing: 0; }
+.ws-scroll .spirit-inscription { margin-top: .15rem; padding: 1.1rem 1.3rem; border: 1px solid #704d33; background: radial-gradient(ellipse at 74% 10%,#6f4b2439,transparent 72%),linear-gradient(115deg,#271c12,#1c1511 75%,#2e2116); }
+.ws-scroll .inscription-cue, .ws-scroll .inscription-body { position: relative; z-index: 1; }
+.ws-scroll .inscription-body { color: #f0e0c2; }
+.ws-scroll .ws-main .repair-bench[data-compact="true"] { padding-inline: .5rem; }
+@media (min-width: 901px) {
+  .haunted-line { transform: scaleX(1.27); transform-origin: left center; }
+}
+@media (max-width: 900px) {
+  .ws-scroll .folio-heading h1.haunted-title { font-size: clamp(2.85rem,6.7vw,4rem); }
+}
+@media (max-width: 680px) {
+  .ws-scroll .sanctum-hero { grid-template-columns: minmax(0,1fr); gap: 1.15rem; }
+  .ws-scroll .sanctum-main, .ws-scroll .ws-bar-inner { padding-inline: .9rem; }
+  .ws-scroll .sanctum-content .folio-landscape { height: clamp(218px,43vw,270px); }
+  .ws-scroll .sanctum-content .folio-heading { left: .8rem; width: 62%; }
+  .ws-scroll .folio-heading h1.haunted-title { font-size: clamp(2.65rem,9vw,3.4rem); }
+  .ws-scroll .sanctum-intro { font-size: .83rem; line-height: 1.4; }
+  .ws-scroll .ws-service { font-size: .72rem; }
+  .ws-scroll .sanctum-brand { font-size: 1rem; }
+  .ws-scroll .ws-navigation { gap: .65rem; }
+  .ws-scroll .ws-service .halloween-mark { height: 19px; width: 19px; }
+}
+@media (min-width: 361px) and (max-width: 480px) {
+  .ws-scroll .ws-bar-inner { flex-wrap: nowrap; column-gap: .3rem; }
+  .ws-scroll .ws-service, .ws-scroll .ws-navigation { font-size: .67rem; }
+  .ws-scroll .ws-navigation { gap: .5rem; }
+  .ws-scroll .sanctum-brand .halloween-mark { width: 19px; height: 19px; }
+}
+@media (forced-colors: active) {
+  .haunted-line, .haunted-drip { background: none; -webkit-text-fill-color: CanvasText; -webkit-text-stroke: 0; }
+  .haunted-drip::before, .haunted-drip::after { display: none; }
+}

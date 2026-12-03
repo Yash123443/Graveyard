@@ -57,6 +57,8 @@ export interface WorkerServiceOptions {
   recoverMs: number;
   /** Jobs processed per drain, 1..100. */
   batch: number;
+  /** Cheap queue hint. A claim still checks eligibility inside its transaction. */
+  hasQueuedWork?: () => boolean;
   /** Resolves true when the isolation runtime answers. Default: always true. Must not throw (a throw counts as false). */
   preflight?: () => Promise<boolean>;
   /** Upper bound of the error backoff. Default 60 000 ms. */
@@ -106,6 +108,7 @@ export class WorkerService {
       recoverMs: opts.recoverMs,
       batch: opts.batch,
       maxBackoffMs,
+      hasQueuedWork: opts.hasQueuedWork ?? (() => true),
       preflight: opts.preflight ?? ((): Promise<boolean> => Promise.resolve(true)),
       now: opts.now ?? ((): number => Date.now()),
       sleep: opts.sleep ?? systemSleep,
@@ -204,6 +207,7 @@ export class WorkerService {
 
   /** Returns true when a full batch was processed. */
   private async drain(): Promise<boolean> {
+    if (!this.o.hasQueuedWork()) return false;
     let up = false;
     try {
       up = await this.o.preflight();

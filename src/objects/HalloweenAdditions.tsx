@@ -4,6 +4,7 @@ import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { seq } from '../animations/sequence'
 import { GATE_Z } from './CemeteryGate'
+import { JackOLanterns } from './JackOLanterns'
 import { groundHeight } from './Ground'
 import { newGhostEncounter, updateGhostEncounter } from './ghostEncounter'
 import { TreeOfferings } from './TreeOfferings'
@@ -17,50 +18,6 @@ const pumpkinSpots: [number, number, number][] = [
   [-14.1, -49, 0.25], [15.2, -58.2, -0.6], [-10.6, -69, 0.5], [10.7, -73, -0.2],
   [-4.6, -77, 0.25], [4.7, -78, -0.3], [-5.4, -78.2, 0.4], [5.3, -76.8, -0.5],
 ]
-
-function Pumpkin({ scale = 1 }: { scale?: number }) {
-  const geometry = useMemo(() => {
-    const g = new THREE.SphereGeometry(0.62, 32, 20)
-    const positions = g.attributes.position
-    const colors: number[] = []
-    const color = new THREE.Color()
-    for (let i = 0; i < positions.count; i++) {
-      const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i)
-      const a = Math.atan2(z, x), rib = 1 + Math.cos(a * 10) * 0.085
-      positions.setXYZ(i, x * rib, y * 0.82, z * rib * 0.92)
-      color.set('#c65b19').multiplyScalar(0.85 + Math.cos(a * 10) * 0.13 + Math.sin(y * 61 + a * 19) * 0.04)
-      colors.push(color.r, color.g, color.b)
-    }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-    g.computeVertexNormals()
-    return g
-  }, [])
-  const mouth = useMemo(() => {
-    const shape = new THREE.Shape()
-    shape.moveTo(-0.29, -0.12); shape.lineTo(-0.14, -0.17); shape.lineTo(-0.09, -0.1)
-    shape.lineTo(-0.04, -0.18); shape.lineTo(0.1, -0.18); shape.lineTo(0.14, -0.12)
-    shape.lineTo(0.2, -0.18); shape.lineTo(0.29, -0.12); shape.lineTo(0.2, -0.28)
-    shape.lineTo(0.06, -0.32); shape.lineTo(0.02, -0.25); shape.lineTo(-0.04, -0.25)
-    shape.lineTo(-0.09, -0.31); shape.lineTo(-0.2, -0.27); shape.closePath()
-    return new THREE.ShapeGeometry(shape)
-  }, [])
-  useFrame(({ clock }) => {
-    glow.opacity = (0.8 + Math.sin(clock.elapsedTime * 8 + scale * 9) * 0.1) * seq.reveal.light
-  })
-  const stem = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3d2c1f', roughness: 1 }), [])
-  const glow = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffb14e', transparent: true, opacity: 0.88, toneMapped: false }), [])
-  return (
-    <group scale={scale}>
-      <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={0.82} /></mesh>
-      <mesh material={stem} position={[0, 0.62, -0.02]} rotation={[0.12, 0.15, -0.08]} castShadow><cylinderGeometry args={[0.075, 0.11, 0.32, 8]} /></mesh>
-      <group position={[0, 0.03, 0.575]}>
-        <mesh material={glow} position={[-0.18, 0.07, 0]} rotation={[0, 0, 0.12]}><coneGeometry args={[0.1, 0.14, 3]} /></mesh>
-        <mesh material={glow} position={[0.18, 0.07, 0]} rotation={[0, 0, -0.12]}><coneGeometry args={[0.1, 0.14, 3]} /></mesh>
-        <mesh material={glow} geometry={mouth} position={[0, 0, -0.01]} />
-      </group>
-    </group>
-  )
-}
 
 function CandleCluster({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
  return <group position={position} scale={scale}>{[-.18,0,.17].map((x,i)=><WaxCandle key={x} position={[x,i%2?.23:.14,0]} scale={i%2?.64:.4}/>)}</group>
@@ -148,10 +105,7 @@ export function HalloweenProps() {
     <WitchCorners />
     <pointLight color="#ff9b51" intensity={1.5} distance={8} position={[-6.7, 0.8, GATE_Z - 0.7]} />
     <pointLight color="#ff9b51" intensity={1.2} distance={8} position={[6.7, 0.8, GATE_Z - 0.7]} />
-    {pumpkinSpots.map(([x, z, r], i) => {
-      const scale = 0.68 + (i % 4) * 0.1
-      return <group key={`pumpkin-${i}`} position={[x, groundHeight(x, z) + 0.5 * scale, z]} rotation={[0, r, 0]}><Pumpkin scale={scale} /></group>
-    })}
+    <JackOLanterns spots={pumpkinSpots} />
     <CandleCluster position={[-3.9, groundHeight(-3.9, -78) + 0.08, -78]} scale={1.2} />
     <CandleCluster position={[4.1, groundHeight(4.1, -79) + 0.08, -79]} scale={1.1} />
     <TreeWeb position={[-5.8, 2.8, GATE_Z + 0.1]} rotation={0.2} />

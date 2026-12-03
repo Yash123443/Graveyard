@@ -1,0 +1,85 @@
+.case-ornament {
+  --co-s: 1;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+.case-ornament--history { --co-s: 0.72; }
+@media (max-width: 640px) {
+  .case-ornament { --co-s: 0.7; }
+  .case-ornament--history { --co-s: 0.5; }
+}
+
+/* Slate / aged silver border with chipped corners and bevel glints */
+.case-ornament__frame {
+  position: absolute;
+  inset: 0;
+  border: 1px solid #3a4452;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 6px, 100% 100%, 12px 100%, 0 calc(100% - 7px));
+  box-shadow:
+    inset 0 0 0 1px rgba(150, 160, 172, 0.22),
+    inset 1px 1px 0 rgba(214, 196, 140, 0.32),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.6),
+    inset 0 0 14px rgba(0, 0, 0, 0.35);
+}
+.case-ornament__frame::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 4px;
+  /* Mottling stays in the bevel, including as the history panel grows. */
+  background:
+    radial-gradient(ellipse at 30% 60%, #111414 0 1px, transparent 1.5px) 0 0 / 19px 7px,
+    radial-gradient(ellipse at 68% 23%, #93918390 0 .8px, transparent 1.4px) 2px 1px / 13px 5px,
+    repeating-linear-gradient(109deg, transparent 0 27px, #111414b0 28px, transparent 31px 43px),
+    linear-gradient(138deg, #5a5a4d, #2d302f 17%, #777768 32%, #393d37 45%, #202723 61%, #575b52 80%, #353936);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.case-ornament__frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 0 14%, rgba(226, 210, 156, 0.5) 14% 20%, transparent 20% 57%, rgba(200, 208, 216, 0.4) 57% 60%, transparent 60% 88%, rgba(226, 210, 156, 0.35) 88% 91%, transparent 91%) top / 100% 1px no-repeat,
+    linear-gradient(180deg, transparent 0 22%, rgba(200, 208, 216, 0.4) 22% 30%, transparent 30% 70%, rgba(226, 210, 156, 0.3) 70% 74%, transparent 74%) left / 1px 100% no-repeat,
+    linear-gradient(90deg, transparent 0 40%, rgba(200, 208, 216, 0.3) 40% 46%, transparent 46%) bottom / 100% 1px no-repeat;
+}
+
+/* Fixed-aspect pieces: size = viewBox units * scale, never stretched */
+.case-ornament__piece {
+  position: absolute;
+  display: block;
+  overflow: visible;
+  width: calc(var(--co-w) * var(--co-s) * 1px);
+  height: calc(var(--co-h) * var(--co-s) * 1px);
+}
+.case-ornament__piece--tl { --co-w: 160; --co-h: 90; top: -2px; left: -3px; }
+.case-ornament__piece--tr { --co-w: 128; --co-h: 72; top: -2px; right: -3px; transform: scaleX(-1); }
+.case-ornament__piece--br { --co-w: 64; --co-h: 40; right: -2px; bottom: -2px; transform: rotate(180deg); }
+.case-ornament__piece--edge { --co-w: 240; --co-h: 22; top: -7px; right: 12%; }
+.case-ornament__web { --co-w: 120; --co-h: 80; top: 0; right: 0; }
+.case-ornament--history .case-ornament__web { top: 4px; right: 2px; }
+
+/* Skull over nav */
+.case-ornament--skull {
+  inset: 0 auto auto 0;
+  width: 110px;
+  height: 160px;
+  z-index: 2;
+}
+.case-ornament__skullweb { position: absolute; top: 0; left: 0; width: 110px; height: 160px; overflow: visible; }
+.case-ornament__spider { fill: #1c1a18; stroke: #1c1a18; stroke-width: 0.6; stroke-linecap: round; }
+.case-ornament__skull { position: absolute; top: 0; left: 8px; width: 76px; height: 87px; }
+.case-ornament__skull > canvas { display: block; width: 100%; height: 100%; }
+
+@media (max-width: 759px) {
+  .case-ornament--skull { display: none; }
+}
+@media (forced-colors: active) {
+  .case-ornament { display: none; }
+}
+
+

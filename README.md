@@ -42,7 +42,7 @@ Details and the full behavior description: [scripts/README.md](scripts/README.md
 .\scripts\start-demo.ps1 -Port 3020   # optional port, 1024-65535
 ```
 
-Wait for `Workspace: http://127.0.0.1:3010/#/workspace`, open it, paste the demo repository URL, give consent, and watch the stages. A verified repair offers a `.diff` download. Stop with Ctrl+C and wait for cleanup.
+Open the printed main site at `http://127.0.0.1:3010/`, choose **Open repair workspace**, then **Use demo repository**. Review the consent and start the investigation. The report shows the original checks and the checks after the patch. Download the verified diff or open **Ask about this result** to ask Kiro about the run. Stop with Ctrl+C and wait for cleanup.
 
 Submitting a job sends the fixture's bounded build-entry source (the one build file, at most 4 KiB, plus redacted build output) to live Kiro.
 
@@ -50,7 +50,7 @@ Submitting a job sends the fixture's bounded build-entry source (the one build f
 
 `https://github.com/Yash123443/graveyard-npm-repair-fixture`
 
-The launcher pins this repository at commit `f3fe0aadbc7b62b28d583e21879ad8bb47f90751`. The launcher's documentation prints the URL in lowercase (`yash123443`). If the workspace rejects the mixed-case form, paste the lowercase URL the launcher prints. The demo's job gate accepts only that one URL.
+The default launcher accepts this repository at commit `f3fe0aadbc7b62b28d583e21879ad8bb47f90751`. Its example button fills the URL for you.
 
 The fixture has an inverted guard in its build script. The verified repair changes only that guard.
 

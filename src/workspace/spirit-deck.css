@@ -1,0 +1,62 @@
+/* The instrument is modeled in code. A CSS model covers loading and systems without WebGL. */
+.repair-bench {
+  --metal: #aaa396;
+  --amber: #d89054;
+  --reagent: #bfdb79;
+  --readout: #c4b8a1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #43473e;
+  border-radius: 5px;
+  color: #e5e5db;
+  background: #151816;
+  box-shadow: 0 14px 36px #0003, inset 0 1px #65685c40;
+}
+.bench-top, .bench-mode { display: flex; align-items: center; }
+.bench-top { justify-content: space-between; gap: .7rem; padding: .9rem 1.15rem; border-bottom: 1px solid #383d34; font: 500 .72rem/1.3 var(--bench-mono); }
+.bench-top > span:first-child { text-transform: uppercase; letter-spacing: .14em; color: #d5d4c5; }
+.bench-mode { gap: .45rem; color: #b3bba6; }
+.bench-mode::before, .station-lamp { content: ''; width: .4rem; height: .4rem; border-radius: 50%; background: currentColor; }
+.instrument {
+  position: relative; width: 100%; aspect-ratio: 1.62; min-height: 11.5rem; overflow: hidden; isolation: isolate;
+  background-color: #101411;
+  background-image: radial-gradient(ellipse at 31% 65%, #75412031, transparent 46%), radial-gradient(ellipse at 74% 52%, #66783227, transparent 52%), linear-gradient(#7780710b 1px, transparent 1px), linear-gradient(90deg,#7780710b 1px, transparent 1px);
+  background-size: auto, auto, 26px 26px, 26px 26px;
+}
+.instrument::before, .instrument::after { position: absolute; z-index: 2; pointer-events: none; content: ''; }
+.instrument::before { inset: .65rem; background: linear-gradient(#afa68877,#afa68877) left top/10px 1px,linear-gradient(#afa68877,#afa68877) left top/1px 10px,linear-gradient(#afa68877,#afa68877) right bottom/10px 1px,linear-gradient(#afa68877,#afa68877) right bottom/1px 10px; background-repeat: no-repeat; }
+.instrument::after { bottom: .7rem; left: 1.1rem; right: 1.1rem; height: 4px; opacity: .38; background: repeating-linear-gradient(90deg,#abae91 0 1px,transparent 1px 14px); }
+.instrument-host, .instrument-fallback { position: absolute; inset: 0; }
+.instrument-host canvas { display: block; width: 100%; height: 100%; }
+.instrument[data-renderer="webgl"] .instrument-fallback { display: none; }
+.instrument-fallback { width: 90%; max-width: 34rem; margin: auto; container-type: inline-size; }
+.bench-surface { position: absolute; bottom: 18%; left: 5%; right: 3%; height: 6%; transform: skewX(-12deg); background: linear-gradient(#474337,#262723 40%,#10120f 48%,#313027 90%,#745d43); border-radius: 3px; }
+.bench-lantern { position: absolute; z-index: 1; width: 34%; height: 43%; left: 12%; bottom: 23%; border-radius: 45% 48% 43% 42% / 52% 52% 43% 47%; background: radial-gradient(ellipse at 32% 15%,#fff1c62b,transparent 35%),radial-gradient(ellipse at 55% 30%,transparent 8%,#1b0e09a6 85%),repeating-linear-gradient(88deg,#783b20 0%,#ab6036 8%,#7e3b21 15%,#422415 19%,#814426 22%); box-shadow: inset 0 3px 4px #e1b58b46,inset -6px -6px 15px #100b07,0 8px 8px #080908a8; }
+.bench-lantern::before { content:''; position:absolute; width:83%; height:94%; left:7%; top:-36%; border:2px solid #99774b; border-bottom:0; border-radius:55% 55% 10% 10%; z-index:-1; }
+.bench-lantern::after { content:''; position:absolute; width:9%; height:16%; left:48%; top:-12%; transform:rotate(15deg); border-radius:40% 20%; background:linear-gradient(90deg,#332b1d,#846d44,#29251d); }
+.bench-lantern i,.bench-lantern b,.bench-lantern span { position:absolute; background:linear-gradient(#ffb749,#ff7a14); }
+.bench-lantern i,.bench-lantern b { top:40%; width:19%; height:12%; clip-path:polygon(0 0,100% 70%,91% 100%,24% 82%); left:22%; }
+.bench-lantern b { left:58%; transform:scaleX(-1); }
+.bench-lantern span { top:62%; left:22%; width:56%; height:16%; clip-path:polygon(0 5%,22% 40%,26% 15%,43% 55%,52% 29%,69% 57%,81% 20%,100% 0,84% 70%,70% 86%,57% 75%,42% 97%,25% 70%,19% 82%); }
+.bench-burette { position:absolute; left:63%; bottom:24%; height:61%; width:20%; border-right:3px solid #8f7953; }
+.bench-burette::before { content:''; position:absolute; width:28%; height:47%; top:0; left:24%; border:1px solid #aeb7a477; border-block:4px solid #817149; border-radius:4px 4px 40% 40% / 3px 3px 15% 15%; background:linear-gradient(90deg,#171d1452,#dceede52 25%,transparent 42%,#19241bbb),linear-gradient(0deg,#9bbd3e 0 65%,#c3e15d 65% 68%,#4c585233 69%); }
+.bench-burette::after { content:''; position:absolute; width:60%; height:13%; left:8%; bottom:0; border:1px solid #98a38aa6; border-top:2px solid #bdc5ad88; border-radius:12% 12% 50% 50%; background:linear-gradient(0deg,#789b31 0 55%,#c7e468 56% 63%,#9ba6a218 63%); }
+.bench-burette b { position:absolute; left:37%; top:48%; height:7%; width:4%; background:#bd9f67; }
+.bench-burette i { position:absolute; left:32%; top:54%; width:12%; height:7%; border-radius:50% 45% 55% 55%; background:radial-gradient(ellipse at 31% 30%,#f0ffa7,#a5cc39 50%,#405d19); animation: reagent-drop 3.3s cubic-bezier(.46,0,.9,.55) infinite; }
+.bench-burette span { position:absolute; bottom:5%; left:19%; width:40%; height:3%; border:1px solid #dbed8c; border-radius:50%; animation: catch-ripple 3.3s linear infinite; }
+.instrument[data-active="true"] .bench-burette :is(i,span) { animation-duration: 1.6s; }
+@keyframes reagent-drop { 0% {transform:scale(.18);opacity:.65} 44% {transform:scale(.9,1.1);opacity:1} 76% {transform:translateY(485%) scale(.82,1.18);opacity:1} 77%,100% {opacity:0; transform:translateY(485%) scale(.1)} }
+@keyframes catch-ripple { 0%,74% {transform:scale(.1);opacity:0} 77% {transform:scale(.15);opacity:.95} 100% {transform:scale(1.05);opacity:0} }
+.station-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); border-block: 1px solid #3d443a; }
+.station-switch { position: relative; display: flex; min-height: 3rem; align-items: center; justify-content: center; gap: .6rem; background: #171b18; border: 0; border-right: 1px solid #343b31; color: #b8bcb2; font: 550 .85rem var(--label); }
+.station-switch:last-child { border-right: 0; }
+.station-switch[aria-pressed="true"] { color: #edf1dc; background: #242a21; box-shadow: inset 0 -2px #c0ce94; }
+.station-switch:hover { background: #292d26; }
+.station-switch .station-lamp { width: .32rem; height: .32rem; color: #73796e; }
+.station-switch[aria-pressed="true"] .station-lamp { color: #c6d29b; }
+.station-switch[data-live="true"] .station-lamp { color: #d4ec94; box-shadow: 0 0 5px #b6e75c; }
+.repair-bench .spirit-inscription { padding: 1.05rem 1.2rem 1.25rem; min-height: 5.7rem; }
+.inscription-cue { font: 550 .68rem/1.4 var(--bench-mono); color: #c8a17b; text-transform: uppercase; letter-spacing: .14em; }
+.ws-scroll .inscription-body { color: #d4d7cb; font-size: .92rem; margin-top: .35rem; line-height: 1.55; }
+.repair-bench .sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+@media (prefers-reduced-motion: reduce) { .bench-burette i { animation:none; transform:translateY(200%); } .bench-burette span { animation:none; } }

@@ -1,0 +1,271 @@
+/* The active case has a full-width horizon above the evidence and keeper columns. */
+.ws-scroll.ws-case-active {
+  --case-left: clamp(1.25rem, 6.6vw, 7rem);
+  --case-right: clamp(1.25rem, 2.8vw, 3rem);
+  --case-hero-height: clamp(225px, 18.9vw, 280px);
+  --case-gold: #f1b963;
+  --case-ivory: #f1e3c5;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 58% 50%, #21132d, transparent 74%), #0b0810;
+}
+.ws-case-active .sanctum-bar {
+  background: linear-gradient(180deg, #100b19fc, #0d0a12fa);
+  border-bottom-color: #554458;
+}
+.ws-scroll.ws-case-active .ws-bar-inner {
+  max-width: 1700px;
+  padding-inline: max(94px, var(--case-left)) var(--case-right);
+  min-height: 55px;
+}
+.ws-case-active .sanctum-brand {
+  font: 400 1.9rem/1 var(--gy-display);
+  letter-spacing: .045em;
+}
+.ws-case-active .ws-bar-inner > .haunted-trim[data-kind="header"] .ht-web {
+  left: auto;
+  right: 0;
+  top: 0;
+  width: 88px;
+  height: 92px;
+  transform: scaleX(-1);
+  opacity: .6;
+}
+.ws-case-active .ws-navigation { gap: clamp(.7rem, 2.4vw, 2.4rem); }
+.ws-case-active .ws-back { color: #e8d6bc; }
+.ws-case-active .case-weather {
+  position: fixed;
+  inset: calc(55px + var(--case-hero-height)) 0 0;
+  z-index: 0;
+  contain: layout paint;
+  pointer-events: none;
+  user-select: none;
+  background: radial-gradient(ellipse at 21% 106%, #224b3e80, transparent 37%),
+    radial-gradient(ellipse at 93% 95%, #254c377a, transparent 30%);
+}
+.ws-case-active .case-weather-svg, .ws-case-active .case-ground-mist {
+  position: absolute; inset: 0;
+  display: block; width: 100%; height: 100%;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ws-case-active .cw-leaf {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: case-leaf-sway 11s ease-in-out infinite alternate;
+  }
+  .ws-case-active .cw-leaf-b { animation-duration: 14s; animation-delay: -4s; }
+  .ws-case-active .cw-leaf-c { animation-duration: 18s; animation-delay: -7s; }
+}
+@keyframes case-leaf-sway {
+  from { transform: rotate(-8deg) translate(-1px,0); }
+  to { transform: rotate(8deg) translate(2px,2px); }
+}
+
+.ws-scroll.ws-case-active .sanctum-main {
+  position: relative;
+  z-index: 1;
+  max-width: 1700px;
+  margin-inline: auto;
+  padding: 0 var(--case-right) 2.5rem var(--case-left);
+}
+.ws-scroll.ws-case-active .sanctum-main > .ws-main {
+  max-width: none;
+  grid-template-columns: minmax(0,1.49fr) minmax(0,1fr);
+  gap: 16px clamp(1.2rem,2.35vw,2.25rem);
+}
+.ws-scroll.ws-case-active .ws-case-head {
+  align-content: center;
+  min-height: var(--case-hero-height);
+  margin-inline: calc(0px - var(--case-left)) calc(0px - var(--case-right));
+  padding: 1.25rem var(--case-right) 1.3rem calc(var(--case-left) + clamp(1.1rem,4vw,4.2rem));
+  border-bottom: 0;
+  background: #160e21;
+}
+.ws-case-active .ws-case-head::after { display: none; }
+.ws-scroll.ws-case-active .ws-case-head .folio-landscape {
+  opacity: 1;
+  mask-image: none;
+  aspect-ratio: auto;
+}
+.ws-case-active .ws-case-head .folio-landscape canvas {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.ws-case-active .ws-case-head .folio-landscape::after { display: none; }
+.ws-scroll.ws-case-active .ws-case-head .folio-heading {
+  position: static;
+  width: min(44%, 43rem);
+  flex: none;
+}
+.ws-case-active .ws-case-head .folio-heading .ws-kicker {
+  margin: 0 0 .55rem;
+  font: 600 clamp(.7rem,1.03vw,.9rem)/1.2 var(--sans);
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  color: #edac62;
+}
+.ws-scroll.ws-case-active .ws-case-head .folio-heading h1.case-heading {
+  font: 400 clamp(3.1rem,5vw,4.6rem)/.92 var(--gy-display);
+  letter-spacing: .012em;
+  color: #ffbb43;
+  filter: drop-shadow(0 2px 2px #11080c) drop-shadow(0 0 7px #f2a03835);
+}
+.ws-case-active .case-title-open, .ws-case-active .case-title-investigation {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  --case-type-fill: linear-gradient(#fff897 16%,#ffdc54 70%,#eeb142);
+}
+.ws-case-active .case-title-investigation { --case-type-fill: linear-gradient(#ffe77b 4%,#ffb842 43%,#f47d37 78%,#e76435); }
+@media (min-width: 761px) {
+  .ws-case-active .case-title-investigation { transform: scaleX(1.06); transform-origin: left center; }
+}
+.ws-case-active .case-wax { position: relative; }
+@supports (background-clip:text) {
+  .ws-case-active :is(.case-title-open,.case-title-investigation,.case-wax) {
+    background-image: var(--case-type-fill);
+    background-clip: text;
+    color: transparent;
+  }
+}
+.ws-case-active .case-wax::after {
+  content: '';
+  position: absolute;
+  left: 49%;
+  bottom: .03em;
+  width: .065em;
+  height: .17em;
+  background: #f4aa45;
+  clip-path: polygon(0 0,100% 0,64% 82%,43% 100%,23% 72%);
+}
+.ws-scroll.ws-case-active .ws-case-head .case-repo {
+  margin: .72rem 0 0;
+  font: 600 clamp(.9rem,1.25vw,1.12rem)/1.31 "Cambria", Georgia, serif;
+  color: #e3f3de;
+  text-shadow: 0 0 9px #79b289, 0 1px 3px #0b160e;
+  overflow-wrap: anywhere;
+}
+
+/* The most recent recorded stages and the full disclosure share the same ledger. */
+.ws-case-active .case-evidence { gap: 16px; }
+.ws-scroll.ws-case-active .case-evidence .ws-card.ws-progress {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  justify-content: stretch;
+  gap: 15px;
+  min-height: 205px;
+  padding: 20px clamp(1.2rem,1.65vw,1.75rem);
+  border: 1px solid #504c45;
+  border-radius: 2px;
+  background: linear-gradient(115deg,#160d1eed,#130e1bec 55%,#100c19f2);
+  box-shadow: inset 0 0 27px #09050f,0 7px 14px #0302066b;
+}
+.ws-case-active .ws-progress > :is(.ws-progress-line,.procession,button) { position: relative; z-index: 2; }
+.ws-case-active .case-evidence .ws-progress-line { gap: .55rem; }
+.ws-case-active .ws-progress-line .halloween-mark {
+  width: 21px; height: 21px;
+  color: #f5b04d;
+  filter: drop-shadow(0 0 5px #e88a2b7a);
+}
+.ws-case-active .case-evidence .ws-progress-line h2 {
+  margin: 0; padding: .15em 0 .45em;
+  font: 650 clamp(.86rem,1.1vw,1rem)/1.24 var(--sans);
+  letter-spacing: .115em; text-transform: uppercase;
+  color: var(--case-gold);
+  border: 0;
+  border-bottom: 1px solid #a4763759;
+}
+.ws-case-active .case-evidence ol.procession {
+  list-style: decimal outside;
+  padding-left: 1.35em; margin: 0;
+  display: grid; gap: 3px;
+  font: 400 clamp(.94rem,1.2vw,1.08rem)/1.43 "Cascadia Mono",Consolas,monospace;
+  letter-spacing: -.045em;
+  color: var(--case-ivory);
+}
+.ws-case-active .procession li { padding-inline-start: .25em; }
+.ws-case-active .procession li::marker { color: #e9cb9b; font-variant-numeric: tabular-nums; }
+.ws-case-active .procession [aria-current="step"] { color: #fff0cc; }
+.ws-case-active .ws-progress .ws-text-button { justify-self: start; min-height: 44px; }
+.ws-case-active .case-history-wrap { position: relative; isolation: isolate; }
+.ws-case-active .case-history-wrap .case-ground-mist { z-index: -1; }
+.ws-scroll.ws-case-active .case-evidence .ws-history {
+  padding: 0 clamp(1.25rem,1.95vw,2rem);
+  border: 1px solid #5b5549;
+  border-radius: 2px;
+  background: radial-gradient(ellipse at 42% 110%,#416f3a7a,transparent 45%),
+    radial-gradient(ellipse at 73% 60%,#88502661,transparent 26%),
+    radial-gradient(ellipse at 25% 39%,#375d584a,transparent 43%),#11111962;
+}
+.ws-case-active .case-spread .ws-history > summary {
+  position: relative; z-index: 2;
+  min-height: 86px; padding: .8rem .1rem;
+  font: 400 1rem/1.4 var(--sans);
+  letter-spacing: 0;
+  color: #f1ce9a;
+}
+.ws-case-active .ws-history .ws-events { padding: 0 1rem 1.35rem 1.6em; font-size: .92rem; }
+
+/* Keep the selected keeper distinct from the live-stage marker. */
+.ws-scroll.ws-case-active .ws-main .repair-bench[data-compact="true"] {
+  padding: 21px 8px 9px;
+  border: 1px solid #986f46;
+  border-radius: 1px;
+  background: radial-gradient(ellipse at 72% 37%,#301c3b7d,transparent 74%),linear-gradient(160deg,#1b1022ed,#151020f0 65%,#191122f2);
+  box-shadow: inset 0 1px 0 #efb661a8,0 0 12px #de9e3338,0 8px 24px #07050a60;
+}
+.ws-case-active .repair-bench .bench-top { min-height: 44px; margin-bottom: 9px; gap: .65rem; }
+.ws-case-active .repair-bench .bench-top h2 { font: 400 clamp(1.7rem,2.2vw,2.12rem)/1.08 Georgia,serif; letter-spacing: -.035em; color: #f4e3bb; }
+.ws-case-active .repair-bench .bench-mode {
+  align-self: center; margin-left: auto;
+  font: 600 .74rem/1.35 var(--sans); letter-spacing: .15em; color: #edc58d;
+}
+.ws-case-active .repair-bench .station-row { gap: 0; }
+.ws-case-active .repair-bench .station-switch {
+  min-height: clamp(60px,5.05vw,74px);
+  grid-template-columns: 48px minmax(0,1fr) 13px;
+  gap: clamp(.6rem,1.1vw,1.05rem);
+  padding: .55rem .85rem;
+  border: 0; border-bottom: 1px solid #8f6e834f;
+  background: transparent;
+}
+.ws-case-active .repair-bench .station-switch .halloween-mark { width: 44px; height: 44px; color: #ffe39c; }
+.ws-case-active .repair-bench .station-switch[aria-pressed="true"] {
+  background: linear-gradient(90deg,#5532648f,#311e467e 70%,#42234e40);
+  border-bottom-color: #aa86b8;
+  box-shadow: inset 2px 0 #c59edc;
+}
+.ws-case-active .repair-bench .station-switch:hover { background-color: #61477526; }
+.ws-case-active .repair-bench .keeper-name small { color: #d8c6ac; font-size: .83rem; }
+.ws-case-active .repair-bench .spirit-inscription {
+  margin-top: 4px; padding: 15px 22px 17px;
+  min-height: 90px;
+  border: 1px solid #a77d43; border-radius: 0;
+  background: radial-gradient(ellipse at 82% 10%,#70503664,transparent 72%),linear-gradient(125deg,#432713,#2a1b12);
+}
+.ws-case-active .repair-bench .inscription-cue { color: #f1bd7e; }
+.ws-case-active [data-kind="keepers"] .ht-web { stroke: #eac992; }
+.ws-case-active [data-kind="keepers"] .ht-ghosts { opacity: .82; }
+
+@media (max-width: 760px) {
+  .ws-scroll.ws-case-active { --case-left: 16px; --case-right: 16px; --case-hero-height: 210px; }
+  .ws-scroll.ws-case-active .ws-bar-inner { padding-inline: var(--case-left) var(--case-right); }
+  .ws-case-active .sanctum-brand { font-size: 1.17rem; }
+  .ws-case-active .ws-navigation { gap: .55rem; }
+  .ws-scroll.ws-case-active .sanctum-main > .ws-main { grid-template-columns: minmax(0,1fr); row-gap: 1.1rem; }
+  .ws-scroll.ws-case-active .ws-case-head { padding: 1.15rem var(--case-right) 1.25rem calc(var(--case-left) + .4rem); justify-content: center; flex-direction: column; align-items: flex-start; align-content: stretch; }
+  .ws-scroll.ws-case-active .ws-case-head .folio-heading { width: min(84%,34rem); }
+  .ws-case-active .ws-case-head .folio-landscape::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg,#0e0718db,#100a1ba3 36%,transparent 82%); }
+  .ws-scroll.ws-case-active .ws-case-head .folio-heading h1.case-heading { font-size: clamp(2.85rem,8vw,3.55rem); }
+  .ws-case-active .case-evidence .ws-progress-line h2 { letter-spacing: .085em; }
+  .ws-scroll.ws-case-active .case-evidence .ws-card.ws-progress { min-height: 172px; }
+  .ws-case-active .case-spread .ws-history > summary { min-height: 64px; }
+}
+@media (forced-colors: active) {
+  .ws-case-active .case-weather { display: none; }
+  .ws-case-active :is(.case-title-open,.case-title-investigation,.case-wax) { color: CanvasText; background: none; }
+}

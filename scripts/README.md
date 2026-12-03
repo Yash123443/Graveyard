@@ -72,10 +72,9 @@ Optional. Lets the browser submit other public repositories for a read-only asse
    ```powershell
    .\scripts\start-demo.ps1
    ```
-4. Wait for `Workspace: http://127.0.0.1:3010/#/workspace`, open it, paste the fixture URL and give consent:
-   `https://github.com/yash123443/graveyard-npm-repair-fixture`
+4. Open the printed main site, select **Open repair workspace**, and choose **Use demo repository**. Review the consent and start the investigation. The shortcut `http://127.0.0.1:3010/#/workspace` opens the same form.
 5. Expected browser result: the live event feed shows the stages, then a verified repair with a diff. Use the download button to save the `.diff`. It changes only the inverted guard. The original is never modified.
-6. Optional unsupported-repository demonstration: after the job succeeds, click "Clear job from this tab", then submit any other URL. The demo accepts only the fixture, so the workspace shows "This demo accepts only the fixture URL printed by the launcher." and no job is created.
+6. Open **Ask about this result** to ask Kiro which checks ran. **New investigation** clears the completed case from this tab.
 7. Stop with Ctrl+C in the launcher window and wait for cleanup to finish.
 
 This is a local demo on your machine, not a deployment. Submitting a job sends the fixture's bounded build-entry source to Kiro.
@@ -96,7 +95,7 @@ Behavior:
 - The script compiles in `backend/` with `node node_modules/typescript/bin/tsc -p tsconfig.test.json` (no pnpm), then runs the compiled `backend/dist-test/test/manual-github-e2e-check.js` directly with `node` (no test-runner child process, no test timeout) with `GRAVEYARD_BROWSER_DEMO=1` plus the npm repair mode, pinned to `https://github.com/yash123443/graveyard-npm-repair-fixture` at `f3fe0aadbc7b62b28d583e21879ad8bb47f90751`. The values are set for that process only and restored afterwards.
 - The harness builds its usual per-run Docker topology (two internal networks and two single-host proxies), starts the real API on an ephemeral 127.0.0.1 port and the real worker, then starts Vite from the repository root with the site's `vite.config.ts`. Only these are overridden: host `127.0.0.1`, your port with `strictPort`, and the `/api` proxy target (the API's port; `/api/health` still maps to `/health`).
 - It prints `Workspace: http://127.0.0.1:<port>/#/workspace` and the fixture URL, then waits. No job is submitted for you: open the URL, paste the fixture URL, and give consent. The job token stays in the browser's `sessionStorage` and is never printed. Submitting runs live Kiro, so the fixture's bounded build-entry source is sent to Kiro.
-- The API has no repository allow-list option and production code is unchanged. In this demo, a Vite middleware answers `POST /api/jobs` itself: the body's `repoUrl` must be the pinned fixture, else the middleware answers 400 with the message "This demo accepts only the fixture URL printed by the launcher." (a 403 would show in the workspace as a bad saved job credential). Malformed or oversized bodies keep their own handling. Accepted bodies go to the API unchanged. The worker's pin catalog also holds only that URL.
+- In the default demo, Vite checks the submitted URL against the worker’s single pinned repository. It forwards the configured spelling of the repository and the visitor’s consent to the API. Other repository URLs receive a 400 response with instructions for selecting the example.
 - Stop the demo with Ctrl+C (SIGINT). SIGTERM is not supported: Vite registers its own SIGTERM handler that exits the process. Ctrl+C closes Vite first, then the existing cleanup runs: worker stop with cleanup proof, API close, a leftover-container query for the execution ids of every job the API accepted (browser-created jobs are remembered by id in memory only, never by token), proxies, networks, temporary directories under `backend/.tmp-fixtures`. Problems are printed with the run label. A second Ctrl+C is ignored while shutting down. A Ctrl+C during setup is honored once setup finishes.
 - Without `GRAVEYARD_BROWSER_DEMO=1` the harness behaves as before.
 - With `-InspectPublic` (`GRAVEYARD_DEMO_INSPECT_PUBLIC=1`) the middleware forwards any valid public GitHub URL instead of only the pinned one, and the worker also runs read-only unpinned inspections (see "Public repository inspection").

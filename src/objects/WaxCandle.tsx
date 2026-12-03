@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { createGlowTexture } from '../utils/proceduralTextures'
+import { atmosphereSettings } from '../utils/atmosphereSettings'
 
-export const atmosphereSettings = { flameIntensity: 0.8, flickerSpeed: 1.8, webDensity: 10, webOpacity: 0.48, shadowCandles: 2 }
+export { atmosphereSettings }
 const candles = new Set<THREE.Group>()
 const point = new THREE.Vector3()
 export function WaxCandle({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {

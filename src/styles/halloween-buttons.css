@@ -1,0 +1,106 @@
+@font-face {
+  font-family: 'Germania One';
+  src: url('/fonts/germania-one/germania-one-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Fixed-position sound and skip controls keep their original containing blocks. */
+:where(.halloween-button) { position: relative; }
+
+.halloween-button {
+  --plaque-height: 4.5rem;
+  --plaque-left: calc(var(--plaque-height) * .63);
+  --plaque-right: calc(var(--plaque-height) * .49);
+  --plaque-rail: calc(var(--plaque-height) * .25);
+  --plaque-type: clamp(1.18rem, 1rem + .52vw, 1.58rem);
+  box-sizing: border-box;
+  isolation: isolate;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .32em;
+  min-height: var(--plaque-height);
+  max-width: 100%;
+  padding: var(--plaque-rail) calc(var(--plaque-right) + .18em) var(--plaque-rail) calc(var(--plaque-left) + .18em);
+  border: 0;
+  background: transparent;
+  color: #ffbe57;
+  font: 400 var(--plaque-type)/1.12 'Germania One', Georgia, serif;
+  letter-spacing: .042em;
+  text-transform: uppercase;
+  text-decoration: none;
+  text-align: center;
+  text-shadow: 0 1px 1px #200a05;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The two end slices preserve the jack-o'-lantern and spider at every label width. */
+.halloween-button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-sizing: border-box;
+  pointer-events: none;
+  border-style: solid;
+  border-color: transparent;
+  border-width: var(--plaque-rail) var(--plaque-right) var(--plaque-rail) var(--plaque-left);
+  border-image: url('/textures/halloween-button.webp') 25% 16.5% 25% 21% fill / 1 / 0 stretch;
+}
+
+.halloween-button__label {
+  color: #ffbe57;
+  overflow-wrap: anywhere;
+}
+
+@supports (background-clip: text) {
+  .halloween-button__label {
+    background: linear-gradient(#ffe3a0 8%, #ffbb43 52%, #ff822d 95%) text;
+    color: transparent;
+    text-shadow: none;
+  }
+}
+
+.halloween-button--compact, .halloween-button--disclosure {
+  --plaque-height: 3rem;
+  --plaque-type: .98rem;
+  letter-spacing: .025em;
+}
+
+.halloween-button--icon {
+  --plaque-height: 2.75rem;
+  --plaque-left: .64rem;
+  --plaque-right: .55rem;
+  --plaque-rail: .54rem;
+  width: var(--plaque-height);
+  min-width: 0;
+  padding: 0;
+  font: 600 1.25rem/1 'Segoe UI Symbol', system-ui, sans-serif;
+}
+
+@media (hover: hover) {
+  .halloween-button:not(:disabled):hover::before { filter: brightness(1.16); }
+}
+.halloween-button:not(:disabled):active::before { filter: brightness(.88); }
+.halloween-button:focus-visible { outline: 2px solid #ffe49b; outline-offset: 3px; }
+.halloween-button:disabled { cursor: not-allowed; }
+.halloween-button:disabled::before { filter: saturate(.3) brightness(.72); }
+.halloween-button:disabled .halloween-button__label { color: #d0c2b1; background: none; }
+
+@media (max-width: 32rem) {
+  .halloween-button:not(.halloween-button--compact, .halloween-button--disclosure, .halloween-button--icon) {
+    --plaque-height: 3.8rem;
+    --plaque-type: 1.16rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .halloween-button { border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }
+  .halloween-button::before { display: none; }
+  .halloween-button .halloween-button__label { color: ButtonText; background: none; }
+  .halloween-button:focus-visible { outline-color: Highlight; }
+  .halloween-button:disabled, .halloween-button:disabled .halloween-button__label { color: GrayText; }
+}

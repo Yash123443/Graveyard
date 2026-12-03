@@ -1,15 +1,18 @@
 import { useFrame } from '@react-three/fiber'
-import { useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { seq } from '../animations/sequence'
 
 /** Development-only, deterministic visual QA; never activated in production builds. */
 export function ScenePreview() {
   const initialized = useRef(false)
-  useFrame(() => {
+  const { mode, previewStory } = useMemo(() => {
     const params = new URLSearchParams(window.location.search)
     const mode = params.get('scenePreview')
     const requestedStory = Number(params.get('story') ?? '0.96')
     const previewStory = Number.isFinite(requestedStory) ? Math.max(0.01, Math.min(0.99, requestedStory)) : 0.96
+    return { mode, previewStory }
+  }, [])
+  useFrame(() => {
     if (!import.meta.env.DEV || (mode !== 'ritual' && mode !== 'trees' && mode !== 'reading' && mode !== 'revival')) return
     Object.assign(seq.reveal, { veil: 0, light: 1, moon: 1, clouds: 1, trees: 1, fog: 1, gate: 1, stars: 1 })
     seq.introDone = true; seq.scroll = seq.scrollTarget = seq.cam = 1; seq.gateOpen = 1

@@ -302,11 +302,13 @@ export function composeWorker(config: WorkerConfig, deps: ComposeDeps = {}): Com
       });
     }
     const worker = new JobWorker({ db, workerId: config.workerId, runner, ...(deps.workerOptions ?? {}) });
+    const queuedWork = db.prepare("SELECT 1 FROM jobs WHERE status = 'queued' AND recovery_required = 0 LIMIT 1");
     const service = new WorkerService({
       worker,
       pollMs: config.pollMs,
       recoverMs: config.recoverMs,
       batch: config.batch,
+      hasQueuedWork: () => queuedWork.get() !== undefined,
       preflight: makeDockerPreflight(executor),
       log,
       ...(deps.maxBackoffMs === undefined ? {} : { maxBackoffMs: deps.maxBackoffMs }),

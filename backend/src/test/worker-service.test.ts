@@ -161,6 +161,31 @@ describe("WorkerService: bounded polling", () => {
 });
 
 describe("WorkerService: availability gate", () => {
+  it("recovers while idle and probes the runtime when work arrives", async () => {
+    let queued = false;
+    let probes = 0;
+    const { worker, sleeper, svc } = make({
+      hasQueuedWork: () => queued,
+      preflight: async () => { probes += 1; return true; },
+    });
+    const done = svc.start();
+    try {
+      await until(() => sleeper.delays.length === 1, "empty queue");
+      assert.equal(worker.recoveries, 1);
+      assert.equal(worker.runs, 0);
+      assert.equal(probes, 0);
+
+      queued = true;
+      sleeper.release();
+      await until(() => sleeper.delays.length === 2, "first poll with queued work");
+      assert.equal(probes, 1);
+      assert.equal(worker.runs, 1);
+    } finally {
+      await svc.stop();
+      await done;
+    }
+  });
+
   it("claims nothing while the runtime is unavailable, warns once, and resumes when it returns", async () => {
     let up = false;
     const { worker, sleeper, logs, svc } = make({ preflight: () => Promise.resolve(up) });

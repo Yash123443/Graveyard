@@ -1,3 +1,5 @@
+import type { ResultModel } from '../workspace/result'
+
 /** Contract for the repair service to send after its repair and verification jobs finish. */
 export interface RepairResult {
   repositoryName: string
@@ -41,7 +43,34 @@ function acceptResult(value: unknown) {
   if (!isRepairResult(value)) return
   latest = Object.freeze({ ...value, repairsAttempted: [...value.repairsAttempted], changesMade: [...value.changesMade] })
   listeners.forEach((listener) => listener())
-  window.dispatchEvent(new Event('graveyard:repair-result-accepted'))
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('graveyard:repair-result-accepted'))
+}
+
+/** Carry a measured patch outcome back to this tab's cemetery. */
+export function setWorkspaceOutcome(model: ResultModel | null, repoUrl: string | undefined) {
+  if (!model || !repoUrl || (!model.verified && model.outcome !== 'patch-failed-verification')) {
+    if (latest) {
+      latest = null
+      listeners.forEach(listener => listener())
+    }
+    return
+  }
+  const check = (stage: string) => {
+    const status = model.patchedStages.find(row => row.stage === stage)?.status
+    return status === 'passed' || status === 'failed' ? status : 'not-run'
+  }
+  acceptResult({
+    repositoryName: repoUrl.replace(/^https:\/\/github\.com\//, ''),
+    rootCause: model.diagnosis?.rootCause ?? '',
+    breakingDependency: '',
+    breakingVersion: '',
+    repairsAttempted: model.proposal?.summary ? [model.proposal.summary] : [],
+    changesMade: model.proposal?.files ?? [],
+    buildResult: check('build'),
+    testResult: check('test'),
+    verificationResult: model.verified ? 'passed' : 'failed',
+    finalStatus: model.verified ? 'success' : 'failed',
+  } satisfies RepairResult)
 }
 
 if (typeof window !== 'undefined') {

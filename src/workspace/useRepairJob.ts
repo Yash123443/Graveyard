@@ -79,6 +79,7 @@ export function useRepairJob() {
     let refreshing = false
     let again = false
     let streamTerminal = false
+    let terminalFailures = 0
     let gotMessage = false
 
     // Coalesced status refresh: at most one request in flight, one queued.
@@ -96,6 +97,7 @@ export function useRepairJob() {
             if (signal.aborted) return
             setJob(meta)
             setNotice('')
+            terminalFailures = 0
           } catch (error) {
             if (signal.aborted || isAbort(error)) return
             if (isAuthFailure(error)) {
@@ -104,6 +106,16 @@ export function useRepairJob() {
               return
             }
             setNotice(describeError(error))
+            if (streamTerminal && isTransient(error)) {
+              terminalFailures++
+              if (terminalFailures < RESULT_ATTEMPTS) {
+                await pause(1000 * terminalFailures, signal)
+                again = true
+              } else {
+                setStream('stopped')
+                setStreamMessage('Reconnect to load the final status.')
+              }
+            }
           }
         } while (again && !signal.aborted)
       } finally {
@@ -134,17 +146,6 @@ export function useRepairJob() {
       if (TERMINAL_EVENTS.includes(message.event)) streamTerminal = true
       void refresh()
     }
-
-    const sleep = (ms: number) =>
-      new Promise<void>((resolve) => {
-        const done = () => {
-          clearTimeout(timer)
-          signal.removeEventListener('abort', done)
-          resolve()
-        }
-        const timer = setTimeout(done, ms)
-        signal.addEventListener('abort', done)
-      })
 
     const run = async () => {
       let attempt = 0
@@ -204,7 +205,7 @@ export function useRepairJob() {
         }
         attempt = gotMessage ? 1 : attempt + 1
         setStream('reconnecting')
-        await sleep(Math.min(15000, 1000 * 2 ** (attempt - 1)) + Math.random() * 250)
+        await pause(Math.min(15000, 1000 * 2 ** (attempt - 1)) + Math.random() * 250, signal)
       }
     }
 

@@ -1,124 +1,233 @@
 import gsap from 'gsap'
 
-/**
- * Atmosphere + gate creak.
- * Browsers only allow audio after a user gesture, so nothing plays until
- * `unlock()` runs from a click / key / touch. Wheel events are not treated
- * as gestures by most browsers, so the mute control also acts as an explicit
- * "enable sound" affordance until audio is running.
- */
+export type AudioStatus = 'locked' | 'on' | 'muted' | 'retry'
 
-export type AudioStatus = 'locked' | 'on' | 'muted'
-
-const AMBIENT_VOLUME = 0.38
-const CREAK_VOLUME = 0.85
-
-let ambience: HTMLAudioElement | null = null
-let creak: HTMLAudioElement | null = null
-let status: AudioStatus = 'locked'
-let wantsSound = true // user has not muted
-let creakPending = false
-let effectContext: AudioContext | null = null
-let effectMaster: GainNode | null = null
+const AMBIENT_VOLUME = 0.34
+const CREAK_VOLUME = 0.48
+const MUTE_KEY = 'graveyard:audio-muted'
+const SOUL_SCALE = [0, 3, 7]
 const listeners = new Set<() => void>()
 
-const emit = () => listeners.forEach((l) => l())
-
-export const subscribeAudio = (listener: () => void) => {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
+function isMuted() {
+  try { return localStorage.getItem(MUTE_KEY) === '1' } catch { return false }
 }
-export const getAudioStatus = () => status
 
-function ensure() {
-  if (ambience && creak) return
+let mounted = false
+let status: AudioStatus = isMuted() ? 'muted' : 'locked'
+let ambience: HTMLAudioElement | null = null
+let creak: HTMLAudioElement | null = null
+let effectContext: AudioContext | null = null
+let effectMaster: GainNode | null = null
+let ambienceGeneration = 0
+let pending = false
+let ending = false
+let bedLevel = 1
+let gateGeneration = 0
+let gateStart: number | null = null
+let gateSeconds = 3
+
+export const getAudioStatus = () => status
+export function subscribeAudio(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function setStatus(next: AudioStatus) {
+  if (status === next) return
+  status = next
+  listeners.forEach(listener => listener())
+}
+const active = () => mounted && !document.hidden && status !== 'muted'
+
+function ensureMedia() {
+  if (ambience) return
   ambience = new Audio('/sounds/ambient-graveyard.mp3')
   ambience.loop = true
-  ambience.preload = 'none'
   ambience.volume = 0
   creak = new Audio('/sounds/gate-creak.mp3')
-  creak.preload = 'none'
-  creak.volume = CREAK_VOLUME
+  creak.preload = 'metadata'
+  creak.volume = 0
 }
 
-function ensureEffects() {
-  if (effectContext || typeof window === 'undefined') return
-  const AudioContextClass = window.AudioContext
-  if (!AudioContextClass) return
-  effectContext = new AudioContextClass()
-  effectMaster = effectContext.createGain()
-  effectMaster.gain.value = status === 'muted' ? 0 : 0.55
-  effectMaster.connect(effectContext.destination)
+function ensureEffects(): boolean | Promise<boolean> {
+  if (!active()) return false
+  try {
+    if (!effectContext) {
+      const Audio = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!Audio) return false
+      effectContext = new Audio()
+      effectMaster = effectContext.createGain()
+      effectMaster.gain.value = 0.55
+      effectMaster.connect(effectContext.destination)
+    }
+    const ctx = effectContext
+    if (ctx.state !== 'running') return ctx.resume().then(() => ctx.state === 'running', () => false)
+    return true
+  } catch {
+    // Browsers without synthesis still play the recorded atmosphere.
+    return false
+  }
 }
 
-export function preloadAudio() {
-  ensure()
+function silence() {
+  ++ambienceGeneration
+  pending = false
+  ++gateGeneration
+  gateStart = null
+  for (const media of [ambience, creak]) {
+    if (!media) continue
+    gsap.killTweensOf(media)
+    media.pause()
+    media.volume = 0
+  }
+  if (effectContext) {
+    effectMaster?.disconnect()
+    if (effectContext.state !== 'closed') void effectContext.close().catch(() => {})
+    effectContext = null
+    effectMaster = null
+  }
 }
 
-/** Duration of the creak in seconds (used to sync the gate swing). */
-export function getCreakDuration(fallback = 8) {
-  ensure()
-  const d = creak!.duration
-  return Number.isFinite(d) && d > 1 ? d : fallback
+/** Leaving the tab silences immediately. Returning resumes just the previously enabled bed. */
+export function mountIntroAudio() {
+  mounted = true
+  ending = false
+  bedLevel = 1
+  setStatus(isMuted() ? 'muted' : 'locked')
+  const restore = () => {
+    if (!active() || status !== 'on') return
+    ensureEffects()
+    if (!ending) startAmbience()
+  }
+  const visibility = () => { if (document.hidden) silence(); else restore() }
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('pagehide', silence)
+  window.addEventListener('pageshow', restore)
+  return () => {
+    document.removeEventListener('visibilitychange', visibility)
+    window.removeEventListener('pagehide', silence)
+    window.removeEventListener('pageshow', restore)
+    mounted = false
+    silence()
+    for (const media of [ambience, creak]) {
+      if (!media) continue
+      media.removeAttribute('src')
+      media.load()
+    }
+    ambience = null
+    creak = null
+    setStatus(isMuted() ? 'muted' : 'locked')
+  }
 }
 
 function startAmbience() {
-  if (!ambience) return
-  gsap.killTweensOf(ambience)
-  ambience.muted = false
-  ambience.preload = 'auto'
-  void ambience
-    .play()
-    .then(() => {
-      gsap.to(ambience!, { volume: AMBIENT_VOLUME, duration: 4, ease: 'power2.inOut' })
-    })
-    .catch(() => {
-      // Autoplay still blocked: stay locked so the next gesture retries.
-      status = 'locked'
-      emit()
-    })
+  const media = ambience
+  if (!media || pending || !active() || ending) return
+  const generation = ++ambienceGeneration
+  pending = true
+  void media.play().then(() => {
+    if (generation !== ambienceGeneration || !active()) return
+    pending = false
+    setStatus('on')
+    if (!ending) gsap.to(media, { volume: AMBIENT_VOLUME * bedLevel, duration: 2, overwrite: true })
+    if (gateStart !== null) startCreak()
+  }).catch(() => {
+    if (generation !== ambienceGeneration) return
+    pending = false
+    setStatus('retry')
+  })
 }
 
-/** Call from a real user gesture (pointerdown / keydown / touchend / click). */
-export function unlockAudio() {
-  ensure()
-  ensureEffects()
-  void effectContext?.resume()
-  if (status !== 'locked') return
-  if (!wantsSound) return
-  status = 'on'
-  emit()
-  startAmbience()
-  if (creakPending) {
-    creakPending = false
-    playGateCreak()
+export function unlockAudio(explicit = false) {
+  if (!active() || (status === 'retry' && !explicit)) return
+  if (pending) return
+  ensureMedia()
+  if (status === 'retry' && ambience?.error) ambience.load()
+  const effectsReady = ensureEffects()
+  if (status === 'on') return
+  if (ending) {
+    pending = true
+    const generation = ++ambienceGeneration
+    void Promise.resolve(effectsReady).then(running => {
+      if (generation !== ambienceGeneration || !active()) return
+      pending = false
+      setStatus(running ? 'on' : 'retry')
+    })
+    return
   }
+  // Issue play inside the original gesture even when synthesis resumes later.
+  startAmbience()
 }
 
 export function toggleAudio() {
-  ensure()
-  if (status === 'on') {
-    wantsSound = false
-    status = 'muted'
-    if (ambience) {
-      gsap.killTweensOf(ambience)
-      gsap.to(ambience, { volume: 0, duration: 0.5, onComplete: () => ambience?.pause() })
-    }
-    creak?.pause()
-    if (effectContext && effectMaster) effectMaster.gain.setTargetAtTime(0, effectContext.currentTime, 0.06)
+  if (!mounted || document.hidden) return
+  const mute = status === 'on' || pending
+  try { localStorage.setItem(MUTE_KEY, mute ? '1' : '0') } catch { /* Storage may be disabled. */ }
+  if (mute) {
+    setStatus('muted')
+    silence()
   } else {
-    wantsSound = true
-    status = 'on'
-    startAmbience()
-    ensureEffects()
-    if (effectContext && effectMaster) {
-      void effectContext.resume()
-      effectMaster.gain.setTargetAtTime(0.55, effectContext.currentTime, 0.06)
-    }
+    setStatus('locked')
+    unlockAudio(true)
   }
-  emit()
+}
+
+export function getCreakDuration(fallback = 8) {
+  const seconds = creak?.duration
+  return seconds && Number.isFinite(seconds) ? seconds : fallback
+}
+
+export function playGateCreak(seconds = 3) {
+  if (!active()) return
+  gateStart = performance.now()
+  gateSeconds = seconds
+  if (status === 'on') startCreak()
+}
+
+function startCreak() {
+  const media = creak
+  if (!media || gateStart === null) return
+  const elapsed = (performance.now() - gateStart) / 1000
+  const endTime = gateStart + gateSeconds * 1000
+  gateStart = null
+  if (elapsed >= gateSeconds || !active()) return
+  const generation = ++gateGeneration
+  gsap.killTweensOf(media)
+  media.currentTime = elapsed
+  media.volume = 0
+  void media.play().then(() => {
+    if (generation !== gateGeneration || !active()) return
+    const remaining = Math.max(0, (endTime - performance.now()) / 1000)
+    if (!remaining) { media.pause(); return }
+    const fade = Math.min(0.45, remaining)
+    media.volume = CREAK_VOLUME
+    gsap.to(media, { volume: 0, delay: remaining - fade, duration: fade,
+      onComplete: () => { if (generation === gateGeneration) media.pause() } })
+  }).catch(() => {})
+}
+
+export function stopGateCreak(fadeSeconds = 0.4) {
+  gateStart = null
+  const generation = ++gateGeneration
+  const media = creak
+  if (!media) return
+  gsap.killTweensOf(media)
+  if (!media.paused) gsap.to(media, { volume: 0, duration: fadeSeconds,
+    onComplete: () => { if (generation === gateGeneration) media.pause() } })
+}
+
+export function swellAmbience(level: number) {
+  if (Math.abs(level - bedLevel) < 0.025) return
+  bedLevel = level
+  if (active() && status === 'on' && ambience && !ending) {
+    gsap.to(ambience, { volume: AMBIENT_VOLUME * level, duration: 1.6, overwrite: true })
+  }
+}
+
+export function fadeAmbience(duration = 12) {
+  ending = true
+  const media = ambience
+  if (!media || !active()) return
+  gsap.to(media, { volume: 0, duration, overwrite: true, onComplete: () => media.pause() })
 }
 
 /** A quiet, short low-tone shimmer when a grave inscription is discovered. */
@@ -202,51 +311,32 @@ export function playDistantCat() {
   oscillator.stop(now + 1.56)
 }
 
-export function playGateCreak() {
-  ensure()
-  if (status === 'muted') return
-  creak!.preload = 'auto'
-  if (status === 'locked') {
-    // Remember it; if the user clicks/keys shortly after we still play it.
-    creakPending = true
-    // Try anyway — works if the page already has sticky user activation.
-    void creak!
-      .play()
-      .then(() => {
-        creakPending = false
-        status = 'on'
-        emit()
-        startAmbience()
-      })
-      .catch(() => undefined)
-    return
+/** Restrained spectral fifth; pitch depends on the soul index. */
+export function playSoulCast(index: number) {
+  if (status !== 'on' || !active()) return
+  ensureEffects()
+  const ctx = effectContext
+  const master = effectMaster
+  if (!ctx || !master || ctx.state !== 'running') return
+  const root = 196 * Math.pow(2, (SOUL_SCALE[index] ?? 0) / 12)
+  const t = ctx.currentTime
+  const voice = (type: OscillatorType, freq: number, level: number) => {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = type
+    osc.frequency.value = freq
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.exponentialRampToValueAtTime(level, t + 0.7)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.4)
+    osc.connect(gain)
+    gain.connect(master)
+    osc.onended = () => {
+      osc.disconnect()
+      gain.disconnect()
+    }
+    osc.start(t)
+    osc.stop(t + 1.45)
   }
-  creak!.currentTime = 0
-  void creak!.play().catch(() => undefined)
-}
-
-export function stopGateCreak(fadeSeconds = 0.8) {
-  if (!creak) return
-  creakPending = false
-  gsap.to(creak, {
-    volume: 0,
-    duration: fadeSeconds,
-    onComplete: () => {
-      creak?.pause()
-      if (creak) creak.volume = CREAK_VOLUME
-    },
-  })
-}
-
-/** Gentle swell of the ambience as the visitor crosses the threshold. */
-export function swellAmbience(level: number) {
-  if (!ambience || status !== 'on') return
-  gsap.to(ambience, { volume: AMBIENT_VOLUME * level, duration: 3, ease: 'sine.inOut', overwrite: true })
-}
-
-/** Ease the bed out as the visitor leaves the cemetery. */
-export function fadeAmbience(duration = 12) {
-  if (!ambience || status !== 'on') return
-  gsap.killTweensOf(ambience)
-  gsap.to(ambience, { volume: 0, duration, ease: 'sine.inOut', onComplete: () => ambience?.pause() })
+  voice('sine', root, 0.02)
+  voice('triangle', root * 1.5, 0.009)
 }

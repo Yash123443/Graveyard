@@ -43,6 +43,19 @@ function runSummary(v: unknown): Record<string, unknown> | null {
   return { status: token(v["status"]), failedStage: token(v["failedStage"]), stages: stageList(v["stages"]) };
 }
 
+function findingCodes(analysis: unknown): string[] {
+  if (!isObj(analysis) || !Array.isArray(analysis["findings"])) return [];
+  const codes = new Set<string>();
+  for (const finding of analysis["findings"]) {
+    const code = isObj(finding) ? finding["code"] : undefined;
+    if (typeof code === "string" && code.length <= 48 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(code) && code !== "static-site-scope") {
+      codes.add(code);
+      if (codes.size === 8) break;
+    }
+  }
+  return [...codes];
+}
+
 /** Whitelisted, bounded facts about one job. Pure. */
 export function buildChatFacts(view: ResultView): string {
   const r = view.result;
@@ -85,6 +98,8 @@ export function buildChatFacts(view: ResultView): string {
     if (isObj(fixer) && fixer["modelAuthored"] === true) {
       facts["proposal"] = { modelAuthored: true, summary: str(fixer["summary"], 400) };
     }
+    const codes = findingCodes(r["analysis"]);
+    if (codes.length > 0) facts["findingCodes"] = codes;
     const inspection = r["projectSummary"];
     if (isObj(inspection)) {
       facts["inspection"] = {

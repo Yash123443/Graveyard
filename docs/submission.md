@@ -79,6 +79,7 @@ Status: **planned, not recorded.** Before recording, do a full rehearsal and use
 
 ## Recorded local test versus planned video
 
+- **December 3, 2026 rehearsal.** The live workspace on port 3000 returned **Repair verified** for `yash123443/graveyard-npm-repair-fixture`. The original build exited with code 1. The proposed patch replaced one line in `build.js`; the patched build and one original test passed. The report offered the verified diff. The backend test run passed 1,565 tests with 20 skipped.
 - **Recorded (written record, not video):** scripts/README.md logs a local Windows run on 2026-11-17 by Codex: launcher on ports 3010 and 3011, live Kiro repair of the pinned fixture verified, `.diff` downloaded, wrong-URL error shown, Ctrl+C cleanup. That is text evidence of a local run, not a hosted app and not a public video.
 - **Planned:** the YouTube video above. It does not exist. Do not link or claim it until it is public.
 
@@ -89,7 +90,7 @@ Status: **planned, not recorded.** Before recording, do a full rehearsal and use
 - [ ] `pnpm install` done in the root and in `backend/`.
 - [ ] `.\scripts\start-demo.ps1 -Check` exits 0.
 - [ ] Full dry run: launch, submit the demo URL (try lowercase if the mixed-case form is rejected), see a verified repair, download the `.diff`, confirm it changes only the guard.
-- [ ] Unsupported-URL demonstration: click "Clear job from this tab", submit another URL, see the gate message.
+- [ ] For the unsupported-URL demonstration, choose **New investigation** and enter a different repository. Confirm the demo explains which repository it accepts.
 - [ ] Ctrl+C cleanup finishes without errors.
 - [ ] Time the run. If the live run is long, plan the speed-up or cut and its caption.
 - [ ] Screen recorder, microphone and resolution checked. No tokens, credentials or personal paths on screen.

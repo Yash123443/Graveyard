@@ -3,12 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#000000" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,500;1,400&display=swap" rel="stylesheet" />
+    <meta name="theme-color" content="#151922" />
     <meta name="description" content="GRAVEYARD — Every Dead Repo Has a Cause of Death." />
     <title>GRAVEYARD — Every Dead Repo Has a Cause of Death</title>
+    <style>
+      html, body { margin: 0; background: #151922; }
+      #root:empty { display: grid; place-items: center; min-height: 100svh; background: radial-gradient(ellipse at 50% 38%, #30323b, #10151e 76%); }
+      #root:empty::before { content: 'Graveyard'; color: #e4d3b6; font: 500 clamp(2.5rem, 7vw, 6rem)/1 Georgia, serif; letter-spacing: .12em; text-transform: uppercase; }
+    </style>
   </head>
   <body>
     <div id="root"></div>

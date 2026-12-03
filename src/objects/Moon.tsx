@@ -1,12 +1,14 @@
-import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useLoader } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { seq } from '../animations/sequence'
-import { createGlowTexture, createMoonDetailTexture, createMoonTexture } from '../utils/proceduralTextures'
+import { createGlowTexture } from '../utils/proceduralTextures'
 
 export const MOON_POSITION: [number, number, number] = [9, 36, -100]
 // Large enough to dominate the gate reveal, while leaving room for the sky and tree silhouettes.
 export const MOON_RADIUS = 23
+const moonTextures = ['textures/moon/face.webp', 'textures/moon/detail.webp'].map(path => import.meta.env.BASE_URL + path)
+useLoader.preload(THREE.TextureLoader, moonTextures)
 
 /** The gigantic full moon: procedural maria + craters, an additive halo and a wide atmospheric bloom. */
 export function Moon() {
@@ -16,11 +18,17 @@ export function Moon() {
   const bloom = useRef<THREE.SpriteMaterial>(null)
   const rim = useRef<THREE.SpriteMaterial>(null)
   const sphere = useRef<THREE.Mesh>(null)
-  const moonMap = useMemo(() => createMoonTexture(1024, 512), [])
-  const detailMap = useMemo(() => createMoonDetailTexture(1024, 512), [])
+  // These are offline bakes of the original procedural lunar surface at the same resolution.
+  const [moonMap, detailMap] = useLoader(THREE.TextureLoader, moonTextures)
   const glowMap = useMemo(() => createGlowTexture(), [])
 
-  useEffect(() => () => { moonMap.dispose(); detailMap.dispose(); glowMap.dispose() }, [moonMap, detailMap, glowMap])
+  useLayoutEffect(() => {
+    moonMap.colorSpace = THREE.SRGBColorSpace
+    moonMap.wrapS = THREE.RepeatWrapping
+    moonMap.anisotropy = detailMap.anisotropy = 8
+    moonMap.needsUpdate = detailMap.needsUpdate = true
+  }, [moonMap, detailMap])
+  useEffect(() => () => glowMap.dispose(), [glowMap])
 
   useFrame(({ camera, clock }) => {
     const r = seq.reveal.moon * (1 - seq.ending.moonFade)
@@ -39,7 +47,7 @@ export function Moon() {
   return (
     <group ref={root} position={MOON_POSITION}>
       <mesh ref={sphere} renderOrder={-5}>
-        <sphereGeometry args={[MOON_RADIUS, 128, 96]} />
+        <sphereGeometry args={[MOON_RADIUS, 80, 56]} />
         <meshBasicMaterial ref={surface} map={moonMap} alphaMap={detailMap} color="#000000" fog={false} toneMapped={false} />
       </mesh>
       {/* A tight, desaturated atmosphere follows the irregular lunar edge; the broad bloom stays deliberately faint. */}

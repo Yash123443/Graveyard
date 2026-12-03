@@ -36,7 +36,7 @@
  *                              a stated partial scope. Diagnostics only: nothing was executed, no repair, no pass claim.
  *   infrastructure-failed      the job could not be evaluated. Says nothing about the repository.
  *   timed-out                  the deadline passed. Says nothing about the repository.
- *   cancelled                  cancelled while queued. Nothing ran.
+ *   cancelled                  cancelled in the queue, including while awaiting a retry.
  *   completed-without-result   marked completed but no valid result record exists. Treat as no result.
  *
  * @module result-view
@@ -132,7 +132,7 @@ const SUMMARIES: Readonly<Record<ResultOutcome, string>> = {
     "The pinned commit is a static HTML/CSS/JS site. Its HTML and CSS text was read in a disposable container and local page and asset references were checked against the committed files. The audit is partial (see the findings and notes), nothing was built, run or requested over the network, and no repair was attempted. The findings are diagnostics. No findings does not mean the site works.",
   "timed-out":
     "The job exceeded its deadline. This is an infrastructure outcome, not a verdict on the repository.",
-  cancelled: "The job was cancelled while queued. Nothing was executed.",
+  cancelled: "The job was cancelled before it finished. No result was produced.",
   "completed-without-result":
     "The job is marked completed but no valid result record was found. Treat this as no result.",
 };

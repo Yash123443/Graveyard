@@ -448,11 +448,11 @@ describe("POST /api/jobs — consent validation", () => {
 // ---------------------------------------------------------------------------
 
 describe("database — schema and createJob", () => {
-  it("user_version is 2 after openDatabase", () => {
+  it("user_version is 3 after openDatabase", () => {
     const db = openDatabase(":memory:");
     try {
       const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
-      assert.equal(row.user_version, 2);
+      assert.equal(row.user_version, 3);
     } finally {
       db.close();
     }
@@ -700,12 +700,12 @@ describe("persisted reopening — file-backed database", () => {
     try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it("schema user_version=2 survives close and reopen", () => {
+  it("schema user_version=3 survives close and reopen", () => {
     const db1 = openDatabase(dbPath);
     db1.close();
     const db2 = openDatabase(dbPath);
     const row = db2.prepare("PRAGMA user_version").get() as { user_version: number };
-    assert.equal(row.user_version, 2);
+    assert.equal(row.user_version, 3);
     db2.close();
   });
 

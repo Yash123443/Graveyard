@@ -2,14 +2,11 @@ import { Suspense, useCallback, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace } from 'three'
 import { GraveyardScene } from './scenes/GraveyardScene'
-import { LoadingScreen } from './components/LoadingScreen'
+import { LoadingScreen, SceneReady } from './components/LoadingScreen'
 import { OpeningOverlay } from './components/OpeningOverlay'
 import { useExperienceInput } from './hooks/useExperienceInput'
-import { preloadAudio } from './audio/audioManager'
 import { AdaptiveRendering } from './components/AdaptiveRendering'
 import { ScenePreview } from './components/ScenePreview'
-
-preloadAudio()
 
 export default function App() {
   const [ready, setReady] = useState(false)
@@ -35,11 +32,12 @@ export default function App() {
         <AdaptiveRendering />
         <Suspense fallback={null}>
           <GraveyardScene />
+          {!ready && <SceneReady onReady={onLoaded} />}
           {import.meta.env.DEV && <ScenePreview />}
         </Suspense>
       </Canvas>
       <OpeningOverlay ready={ready} />
-      <LoadingScreen onDone={onLoaded} />
+      <LoadingScreen ready={ready} />
     </main>
   )
 }

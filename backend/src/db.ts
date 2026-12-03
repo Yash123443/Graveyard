@@ -21,7 +21,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** The schema version implemented by this module. Increment on any DDL change. */
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 /**
  * Opens (or creates) the SQLite database at `path`, enables WAL + busy_timeout,
@@ -45,8 +45,8 @@ export function openDatabase(path: string): DatabaseSync {
 
   try {
     // Reliability pragmas — must be executed before any DDL/DML.
-    db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA busy_timeout = 5000");
+    enableWriteAheadLogging(db);
     // Foreign keys are off by default in SQLite; enable for referential integrity.
     db.exec("PRAGMA foreign_keys = ON");
 
@@ -60,6 +60,24 @@ export function openDatabase(path: string): DatabaseSync {
   return db;
 }
 
+// SQLite can return SQLITE_BUSY immediately when two connections both try to
+// switch a new database to WAL. Retry only that startup operation, for a bounded time.
+function enableWriteAheadLogging(db: DatabaseSync): void {
+  const deadline = performance.now() + 5000;
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL");
+      return;
+    } catch (error) {
+      if (!(error instanceof Error) || !("errcode" in error) || error.errcode !== 5 || performance.now() >= deadline) {
+        throw error;
+      }
+      Atomics.wait(wait, 0, 0, 25);
+    }
+  }
+}
+
 /**
  * Applies schema migrations in order from the current user_version up to
  * CURRENT_SCHEMA_VERSION.
@@ -69,30 +87,27 @@ export function openDatabase(path: string): DatabaseSync {
  * downgraded.
  */
 function runMigrations(db: DatabaseSync): void {
-  const versionRow = db.prepare("PRAGMA user_version").get() as { user_version: number } | undefined;
-  const version = versionRow?.user_version ?? 0;
-
-  if (version > CURRENT_SCHEMA_VERSION) {
-    throw new Error(
-      `Database schema version ${version} is newer than the supported version ${CURRENT_SCHEMA_VERSION}. ` +
-      "Deploy a matching build or migrate down manually.",
-    );
-  }
-
-  let current = version;
-  while (current < CURRENT_SCHEMA_VERSION) {
-    current += 1;
-
-    switch (current) {
-      case 1:
-        migrate_v1(db);
-        break;
-      case 2:
-        migrate_v2(db);
-        break;
-      default:
-        throw new Error(`No migration defined for schema version ${current}`);
+  // Take the write lock before deciding which migrations to apply. The API
+  // and worker may both start against the same database at the same time.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const { user_version: version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (version > CURRENT_SCHEMA_VERSION) {
+      throw new Error(
+        `Database schema version ${version} is newer than the supported version ${CURRENT_SCHEMA_VERSION}. ` +
+        "Deploy a matching build or migrate down manually.",
+      );
     }
+    if (version < 1) migrate_v1(db);
+    if (version < 2) migrate_v2(db);
+    if (version < 3) {
+      db.exec("CREATE INDEX idx_job_events_job_seq ON job_events(job_id, seq)");
+      db.exec("PRAGMA user_version = 3");
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 }
 
@@ -116,40 +131,29 @@ function runMigrations(db: DatabaseSync): void {
  *   created_at  TEXT NOT NULL — ISO-8601 UTC timestamp
  */
 function migrate_v1(db: DatabaseSync): void {
-  // Wrap DDL + user_version bump in an explicit transaction for atomicity.
-  // If any statement fails the transaction is rolled back so user_version
-  // stays at 0 and the migration can be retried cleanly.
-  db.exec("BEGIN");
-  try {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS jobs (
-        id          TEXT NOT NULL PRIMARY KEY,
-        repo_url    TEXT NOT NULL,
-        stage       TEXT NOT NULL DEFAULT 'queued',
-        status      TEXT NOT NULL DEFAULT 'queued',
-        token_hash  TEXT NOT NULL,
-        created_at  TEXT NOT NULL,
-        updated_at  TEXT NOT NULL
-      ) STRICT
-    `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS jobs (
+      id          TEXT NOT NULL PRIMARY KEY,
+      repo_url    TEXT NOT NULL,
+      stage       TEXT NOT NULL DEFAULT 'queued',
+      status      TEXT NOT NULL DEFAULT 'queued',
+      token_hash  TEXT NOT NULL,
+      created_at  TEXT NOT NULL,
+      updated_at  TEXT NOT NULL
+    ) STRICT
+  `);
 
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS job_events (
-        seq         INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        job_id      TEXT    NOT NULL REFERENCES jobs(id),
-        event_type  TEXT    NOT NULL,
-        payload     TEXT    NOT NULL,
-        created_at  TEXT    NOT NULL
-      ) STRICT
-    `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS job_events (
+      seq         INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+      job_id      TEXT    NOT NULL REFERENCES jobs(id),
+      event_type  TEXT    NOT NULL,
+      payload     TEXT    NOT NULL,
+      created_at  TEXT    NOT NULL
+    ) STRICT
+  `);
 
-    db.exec("PRAGMA user_version = 1");
-
-    db.exec("COMMIT");
-  } catch (err) {
-    try { db.exec("ROLLBACK"); } catch { /* ignore rollback error */ }
-    throw err;
-  }
+  db.exec("PRAGMA user_version = 1");
 }
 
 /**
@@ -169,26 +173,19 @@ function migrate_v1(db: DatabaseSync): void {
  *                                failures (never a repository diagnosis)
  */
 function migrate_v2(db: DatabaseSync): void {
-  db.exec("BEGIN");
-  try {
-    db.exec("ALTER TABLE jobs ADD COLUMN worker_id TEXT");
-    db.exec("ALTER TABLE jobs ADD COLUMN lease_token TEXT");
-    db.exec("ALTER TABLE jobs ADD COLUMN lease_expires_at TEXT");
-    db.exec("ALTER TABLE jobs ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)");
-    db.exec("ALTER TABLE jobs ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 2 CHECK (max_attempts >= 1)");
-    db.exec("ALTER TABLE jobs ADD COLUMN started_at TEXT");
-    db.exec("ALTER TABLE jobs ADD COLUMN deadline_at TEXT");
-    db.exec("ALTER TABLE jobs ADD COLUMN recovery_required INTEGER NOT NULL DEFAULT 0 CHECK (recovery_required IN (0, 1))");
-    db.exec("ALTER TABLE jobs ADD COLUMN recovery_token TEXT");
-    db.exec("ALTER TABLE jobs ADD COLUMN infra_error TEXT");
-    db.exec("CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs(status, created_at)");
+  db.exec("ALTER TABLE jobs ADD COLUMN worker_id TEXT");
+  db.exec("ALTER TABLE jobs ADD COLUMN lease_token TEXT");
+  db.exec("ALTER TABLE jobs ADD COLUMN lease_expires_at TEXT");
+  db.exec("ALTER TABLE jobs ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)");
+  db.exec("ALTER TABLE jobs ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 2 CHECK (max_attempts >= 1)");
+  db.exec("ALTER TABLE jobs ADD COLUMN started_at TEXT");
+  db.exec("ALTER TABLE jobs ADD COLUMN deadline_at TEXT");
+  db.exec("ALTER TABLE jobs ADD COLUMN recovery_required INTEGER NOT NULL DEFAULT 0 CHECK (recovery_required IN (0, 1))");
+  db.exec("ALTER TABLE jobs ADD COLUMN recovery_token TEXT");
+  db.exec("ALTER TABLE jobs ADD COLUMN infra_error TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs(status, created_at)");
 
-    db.exec("PRAGMA user_version = 2");
-    db.exec("COMMIT");
-  } catch (err) {
-    try { db.exec("ROLLBACK"); } catch { /* ignore rollback error */ }
-    throw err;
-  }
+  db.exec("PRAGMA user_version = 2");
 }
 
 /**

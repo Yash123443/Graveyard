@@ -1,4 +1,5 @@
-import { lazy, Suspense, useSyncExternalStore } from 'react'
+import { Component, lazy, Suspense, useSyncExternalStore, type ReactNode } from 'react'
+import { CemeteryLoading } from './components/CemeteryLoading'
 
 // Each route is its own chunk: the workspace never loads Three.js or audio code,
 // and the intro keeps its existing behaviour.
@@ -15,7 +16,21 @@ const currentRoute = (): Route => (/^#\/workspace\/?$/.test(window.location.hash
 
 /** Rendered outside the Canvas and pointer lock; keyboard users reach it first. */
 function SkipIntro() {
-  return <a className="skip-intro" href="#/workspace">Skip intro and open repair workspace</a>
+  return <a className="skip-intro halloween-button halloween-button--compact" href="#/workspace"><span className="halloween-button__label">Skip intro and open repair workspace</span></a>
+}
+
+class IntroErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <main className="intro-fallback">
+        <h1>The cemetery couldn’t load</h1>
+        <a className="intro-workspace-link halloween-button" href="#/workspace"><span className="halloween-button__label">Open repair workspace</span></a>
+      </main>
+    )
+  }
 }
 
 export default function AppRouter() {
@@ -30,9 +45,9 @@ export default function AppRouter() {
   return (
     <>
       <SkipIntro />
-      <Suspense fallback={null}>
-        <IntroRoute />
-      </Suspense>
+      <IntroErrorBoundary>
+        <Suspense fallback={<CemeteryLoading />}><IntroRoute /></Suspense>
+      </IntroErrorBoundary>
     </>
   )
 }

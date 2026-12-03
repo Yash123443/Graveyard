@@ -440,6 +440,8 @@ export const jobRoutes: FastifyPluginAsync<JobRoutesOptions> = async (
   fastify.post<{ Params: GetJobParams; Body: ChatBody }>(
     "/api/jobs/:id/chat",
     {
+      // The question and four history turns may each contain 1,000 multibyte characters.
+      bodyLimit: 32 * 1024,
       schema: {
         body: {
           type: "object",

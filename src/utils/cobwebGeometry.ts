@@ -1,4 +1,4 @@
-import { atmosphereSettings } from '../objects/WaxCandle'
+import { atmosphereSettings } from './atmosphereSettings'
 import * as THREE from 'three'
 
 /** Open orb webs with distinct radial supports and gently scalloped silk rings. */

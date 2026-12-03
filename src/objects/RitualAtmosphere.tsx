@@ -3,7 +3,9 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { seq, smoothstep } from '../animations/sequence'
 import { ritualPower } from '../animations/ritualPower'
+import { soulImpactStrength, soulSpellColors } from '../animations/soulSpellOrigins'
 import { createFogTexture } from '../utils/proceduralTextures'
+import { groundHeight } from './Ground'
 
 const colors = ['#46778e', '#a45832', '#754888']
 
@@ -11,7 +13,7 @@ const colors = ['#46778e', '#a45832', '#754888']
 export function RitualAtmosphere() {
   const fog = useRef<(THREE.Sprite | null)[]>([])
   const light = useRef<THREE.PointLight>(null)
-  const hues = useMemo(() => colors.map(color => new THREE.Color(color)), [])
+  const hues = useMemo(() => colors.map((color, i) => new THREE.Color(color).lerp(new THREE.Color(soulSpellColors[i]), 0.65)), [])
   const shoot = useRef<THREE.Group>(null)
   const time = useRef(0)
   const texture = useMemo(() => createFogTexture(32), [])
@@ -34,12 +36,16 @@ export function RitualAtmosphere() {
         sprite.material.rotation = Math.sin(t * 0.15 + i) * 0.15
         sprite.visible = power > 0.01
       }
-      red += hues[i].r * power; green += hues[i].g * power; blue += hues[i].b * power; total += power
+      const arrival = soulImpactStrength[i]
+      red += hues[i].r * arrival
+      green += hues[i].g * arrival
+      blue += hues[i].b * arrival
+      total += arrival
     }
     if (light.current) {
       const divisor = Math.max(0.001, total)
       light.current.color.setRGB(red / divisor, green / divisor, blue / divisor)
-      light.current.intensity = Math.min(1.6, total) * 2.1
+      light.current.intensity = 1.65 * (1 - Math.exp(-1.6 * total))
     }
     const growth = seq.ending.outcome === 'success' ? smoothstep(0.84, 0.96, seq.ending.progress) : 0
     if (shoot.current) {
@@ -55,7 +61,7 @@ export function RitualAtmosphere() {
       </sprite>
 
     </group>)}
-    <pointLight ref={light} position={[0, 1.6, 0]} intensity={0} distance={9} decay={2} />
+    <pointLight ref={light} position={[0, groundHeight(0, -83) + 0.78, 0.35]} intensity={0} distance={5} decay={2} />
     <group ref={shoot} position={[0, 0.5, 1.7]} visible={false}>
       <mesh geometry={stem}><meshStandardMaterial color="#7baf66" emissive="#3d803b" emissiveIntensity={0.7} roughness={0.8} /></mesh>
       {[-1, 1].map(side => <mesh key={side} position={[side * 0.18, side < 0 ? 0.5 : 0.78, 0]} rotation={[0.2, 0, -side * 0.65]} scale={[0.23, 0.1, 0.055]}>

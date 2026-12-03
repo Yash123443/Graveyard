@@ -5,7 +5,7 @@
  * graceful shutdown on SIGINT / SIGTERM.
  *
  * Usage:
- *   node --env-file=.env dist/server.js
+ *   node --env-file-if-exists=.env dist/server.js
  */
 
 import { loadConfig } from "./config.js";

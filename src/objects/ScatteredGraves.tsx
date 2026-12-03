@@ -169,6 +169,10 @@ export function ScatteredGraves() {
   const caps = useRef<THREE.InstancedMesh>(null)
   const mounds = useRef<THREE.InstancedMesh>(null)
   const moss = useRef<THREE.InstancedMesh>(null)
+  // R3F reconstructs an InstancedMesh when a constructor argument changes.
+  // The plinths share one block; soil and moss geometry stay attached as JSX children.
+  const plinthGeometry = useMemo(makeBeveledBlock, [])
+  useEffect(() => () => plinthGeometry.dispose(), [plinthGeometry])
   const graveMists = useRef<(THREE.Sprite | null)[]>([])
   const engravingMaterials = useRef<(THREE.MeshStandardMaterial | null)[]>([])
   const graveLight = useRef<THREE.PointLight>(null)
@@ -243,10 +247,6 @@ export function ScatteredGraves() {
       matrix.compose(position, rotation, scale)
       mounds.current?.setMatrixAt(index, matrix)
     })
-    if (bases.current) bases.current.instanceMatrix.needsUpdate = true
-    if (caps.current) caps.current.instanceMatrix.needsUpdate = true
-    if (mounds.current) mounds.current.instanceMatrix.needsUpdate = true
-
     mossData.forEach((patch, index) => {
       position.set(patch.x, patch.y, patch.z)
       euler.set(0, patch.yaw + index * 1.2, 0)
@@ -255,7 +255,11 @@ export function ScatteredGraves() {
       matrix.compose(position, rotation, scale)
       moss.current?.setMatrixAt(index, matrix)
     })
-    if (moss.current) moss.current.instanceMatrix.needsUpdate = true
+    for (const mesh of [bases.current, caps.current, mounds.current, moss.current]) {
+      if (!mesh) continue
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.computeBoundingSphere()
+    }
   }, [bones, euler, groups, matrix, mossData, position, rotation, scale, specs])
 
   useFrame(({ camera, clock }, delta) => {
@@ -353,10 +357,16 @@ export function ScatteredGraves() {
         <meshStandardMaterial color={patch === 1 ? '#43503a' : '#354735'} roughness={1} />
       </mesh>)}
     </group>)}
-    <instancedMesh ref={bases} args={[makeBeveledBlock(), materials[1], specs.length]} castShadow receiveShadow />
-    <instancedMesh ref={caps} args={[makeBeveledBlock(), materials[0], specs.length]} castShadow receiveShadow />
-    <instancedMesh ref={mounds} args={[new THREE.SphereGeometry(1, 14, 9), new THREE.MeshStandardMaterial({ color: '#352b22', roughness: 1 }), specs.length]} castShadow receiveShadow />
-    <instancedMesh ref={moss} args={[new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: '#40523b', roughness: 1 }), mossData.length]} castShadow />
+    <instancedMesh ref={bases} args={[plinthGeometry, materials[1], specs.length]} castShadow receiveShadow />
+    <instancedMesh ref={caps} args={[plinthGeometry, materials[0], specs.length]} castShadow receiveShadow />
+    <instancedMesh ref={mounds} args={[undefined, undefined, specs.length]} castShadow receiveShadow>
+      <sphereGeometry args={[1, 14, 9]} />
+      <meshStandardMaterial color="#352b22" roughness={1} />
+    </instancedMesh>
+    <instancedMesh ref={moss} args={[undefined, undefined, mossData.length]} castShadow>
+      <sphereGeometry args={[1, 8, 6]} />
+      <meshStandardMaterial color="#40523b" roughness={1} />
+    </instancedMesh>
     {specs.map((grave, index) => <sprite key={`grave-mist-${index}`} ref={(sprite) => { graveMists.current[index] = sprite }} position={[grave.x, 0.38, grave.z]} scale={[5.5, 1.45, 1]}>
       <spriteMaterial map={fogTexture} color="#9f9585" transparent opacity={0} depthWrite={false} />
     </sprite>)}

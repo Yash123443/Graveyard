@@ -75,6 +75,14 @@ try {
 
   // Input checks.
   assert.ok(looksLikeRepoUrl('https://github.com/owner/repo'))
+  const { validateGithubUrl } = await compile('backend/src/url.ts', 'server-url.mjs')
+  for (const url of [
+    'https://github.com/owner/repo.git', 'https://github.com/owner/repo/',
+    'https://github.com/-owner/repo', 'https://github.com/our_team/a.b',
+    'https://github.com/owner/.', 'https://github.com/owner/..',
+    'https://github.com/owner/.git', 'https://github.com/owner/repo\n',
+    'https://github.com/owner/' + 'a'.repeat(1025),
+  ]) assert.equal(looksLikeRepoUrl(url), validateGithubUrl(url).ok)
   for (const bad of ['http://github.com/o/r', 'https://github.com/o', 'https://github.com/o/r/x', 'https://user@github.com/o/r', 'https://github.com/o/r?x=1']) {
     assert.ok(!looksLikeRepoUrl(bad), bad)
   }
@@ -104,6 +112,15 @@ try {
   assert.equal(m.tone, 'ok')
   assert.equal(m.baselineStages.length, 2)
   assert.equal(m.patchedStages.length, 2)
+  const withCounts = (counts, status) => {
+    const result = verifiedResult()
+    result.verification.testCounts = counts
+    result.verification.patched.stages.push({ stage: 'test', status })
+    return buildResultModel(view({ result })).patchedStages.at(-1).testCounts
+  }
+  assert.deepEqual(withCounts({ tests: 2, pass: 2, fail: 0 }, 'passed'), { total: 2, passed: 2, failed: 0 })
+  assert.equal(withCounts({ tests: 2, pass: 3, fail: 0 }, 'passed'), null)
+  assert.equal(withCounts({ tests: 2, pass: 2, fail: 0 }, 'skipped'), null)
   assert.equal(m.verification.measuredMs, 1500)
   assert.equal(m.diagnosis.category, 'build-failure')
   // Any missing signal removes the diff and the claim.
@@ -111,6 +128,8 @@ try {
     { repair: { verified: false, patchApplied: false, patchProposed: true, diagnosed: true } },
     { verifiedDiff: null },
     { verifiedDiff: '' },
+    { verifiedDiff: DIFF + 'different' },
+    { terminal: false },
     { outcome: 'failing-with-patch-proposal' },
     { result: { ...verifiedResult(), verification: { ...verifiedResult().verification, status: 'tested-failing' } } },
     { result: { ...verifiedResult(), verification: { ...verifiedResult().verification, originalModified: true } } },
@@ -151,7 +170,7 @@ try {
   assert.equal(m.verifiedDiff, null)
   m = buildResultModel(inspected({ pinnedFlowCompatible: false, findings: [{ code: 'lifecycle-hook-script', detail: 'scripts.prebuild exists.' }], profile: 'npm-scripts', rootChecks: { passed: false, preliminary: true } }))
   assert.deepEqual(m.inspection, { commit: SHA, profile: 'npm-scripts', rootChecksPassed: false })
-  assert.deepEqual(m.findings, ['lifecycle-hook-script: scripts.prebuild exists.'])
+  assert.deepEqual(m.findings, ['scripts.prebuild exists.'])
   // Default root build.mjs check: no profile, no root-check claim. A non-preliminary pass is ignored.
   m = buildResultModel(inspected({ pinnedFlowCompatible: false, findings: [{ code: 'no-build-script', detail: 'd' }] }))
   assert.deepEqual(m.inspection, { commit: SHA, profile: null, rootChecksPassed: null })
