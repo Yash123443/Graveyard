@@ -1,95 +1,72 @@
 # GRAVEYARD
 
-GRAVEYARD turns an abandoned GitHub repository into a gravestone, then tries to bring it back. It has two parts.
+**Every dead repo has a cause of death.**
 
-1. **Cinematic cemetery.** A React / Three.js scene (gate, camera, stories, audio, characters). It is an intro. It repairs nothing.
-2. **Repair workspace** (`#/workspace`). A separate, non-3D UI connected to a real backend. You submit a repository URL with explicit consent, watch a live event feed, and receive a verified repair as a downloadable `.diff`.
+GRAVEYARD is a 3D cemetery that leads into a live GitHub repair workspace. Walk through the gates, discover the stories buried in the grounds, then open an investigation and see whether a broken build can be brought back.
 
-The intro's finale links to the workspace. There is no OAuth. The job token lives in `sessionStorage` only.
+## Try the live demo
 
-> **Status.** This runs locally on Windows. There is no hosted deployment and no recorded video yet. See [docs/submission.md](docs/submission.md) for what is still outstanding.
-> **License.** GRAVEYARD’s original code and documentation are available under the [MIT License](LICENSE). Third-party packages, fonts, models, audio, and other media retain their own terms.
+- [Enter the cemetery](https://graveyard-nu-silk.vercel.app/)
+- [Open the repair workspace](https://graveyard-nu-silk.vercel.app/#/workspace)
 
-## How a repair works
+1. Choose **Use demo repository**, or paste `https://github.com/yash123443/graveyard-npm-repair-fixture`.
+2. Review the consent and select **Start investigation**.
+3. Open the **Analyst**, **Fixer**, and **Tester** findings in the report. Compare **Original** with **After patch** in the check ledger.
+4. Use **Download verified patch** to save the diff, or ask the result chatbot **“What changed, and how was it verified?”**
 
-| Role | Runs as | Job |
+The hosted demo uses a pinned public repository with a reproducible build failure. In our hosted rehearsal, the original build failed, the patched copy built successfully and passed its original tests, and the Kiro chatbot explained the result. One public run reached the verified report in about **23 seconds**. Run times and model responses can vary.
+
+## How the keepers work
+
+| Keeper | Implementation | Evidence |
 |---|---|---|
-| Analyst | Kiro CLI (`kiro-cli`), at runtime | Reads bounded, redacted build evidence and diagnoses the failure |
-| Fixer | Kiro CLI, at runtime | Proposes one bounded single-file patch. Oversized proposals are rejected, not truncated |
-| Tester | Independent offline runner (not Kiro) | Applies the patch in memory to a disposable copy, then runs the real install, build and test in a Docker container with network `none` |
+| **Analyst** | Kiro CLI | Reads bounded source and redacted build evidence to explain the failure. |
+| **Fixer** | Kiro CLI | Proposes a small, reviewable patch to the build entry file. |
+| **Tester** | Independent Docker runner | Applies the proposed patch to a disposable copy and checks the build and original tests offline. |
 
-A repair is reported as verified only when the Tester observed a passing build and at least one passing test on the patched copy, with confirmed container cleanup. The original repository is never modified (`repair.patchApplied` stays false).
+The report separates the model’s diagnosis and proposed patch from the checks Docker actually ran. A **Repair verified** result requires evidence that the patched copy passed the build and its original tests. The original GitHub repository remains untouched. The hosted workspace is scoped to the [demo fixture at its pinned revision](https://github.com/yash123443/graveyard-npm-repair-fixture/tree/f3fe0aadbc7b62b28d583e21879ad8bb47f90751).
 
-Kiro CLI was also the development tool: Kiro wrote the backend and workspace code from the specs and steering in [.kiro/](.kiro/). See [.kiro/KIRO_USAGE.md](.kiro/KIRO_USAGE.md).
+## How we used Kiro
 
-## Deploy the frontend to Vercel
+Kiro CLI contributed to development and also runs inside the product. During development, we used Kiro for backend specifications, repair orchestration, focused tests, and workspace visuals. At runtime, Kiro powers the Analyst, Fixer, and result chatbot. The chatbot receives selected facts from the finished job so visitors can ask about the evidence in front of them.
 
-Import the repository with `main` as the production branch and the repository root as the project root. Use the **Vite** preset, build command `pnpm build`, and output directory `dist`.
+The [Kiro usage record](.kiro/KIRO_USAGE.md) records Kiro requests and contributions by milestone, the difference between development and runtime usage, and what was verified. The [specifications and steering files](.kiro/) are available alongside the source.
 
-Vercel serves the cemetery and workspace interface. The full repair flow needs a separate host running the Fastify API and Docker worker with Kiro CLI. Before offering repairs from Vercel, route the site's `/api/*` requests to that host, including rewriting `/api/health` to the backend's `/health` route. The local Vite proxy is used during development.
+## Deployment
 
-## Run the demo (Windows)
+| Layer | Where it runs |
+|---|---|
+| Cemetery and repair workspace | React, Three.js, and Vite on **Vercel**, deployed from `main`. |
+| API and job results | Fastify and SQLite on an **Azure Ubuntu VM**. |
+| Repair execution and result answers | Docker worker and signed-in Kiro CLI on the Azure VM. |
 
-Details and the full behavior description: [scripts/README.md](scripts/README.md).
+The browser uses the website’s `/api/*` routes. Vercel forwards them to the Azure HTTPS endpoint using [`vercel.json`](vercel.json). The service runs independently of a developer laptop.
 
-**Prerequisites**
+Frontend changes deploy from GitHub through Vercel. Backend changes require updating the Azure checkout, recompiling, and restarting the demo service. The hosted launcher currently uses a temporary job database. Save any patch you need before restarting it.
 
-- Windows with Docker Desktop running (Linux containers).
-- `kiro-cli` installed and logged in. The launcher cannot check the login.
-- Node >= 22.13 and `pnpm install` already run in the repository root and in `backend/` (the launcher itself does not use pnpm; the repo pins pnpm 10.12.1).
-- Local Docker images `node:22-alpine` and `alpine/git:2.47.2`. The launcher never pulls them.
-- Outbound access to github.com and registry.npmjs.org from Docker.
+## Run locally on Windows
 
-**Commands**, from the repository root:
+Install Node.js 22.13+, pnpm, Docker Desktop with Linux containers, and Kiro CLI. Sign in to Kiro before running a live repair. Install dependencies in the repository root and in `backend/`, then pull the two images:
 
 ```powershell
-.\scripts\start-demo.ps1 -Check   # read-only readiness check, starts nothing
-.\scripts\start-demo.ps1          # launch on port 3010
-.\scripts\start-demo.ps1 -Port 3020   # optional port, 1024-65535
+docker pull node:22-alpine
+docker pull alpine/git:2.47.2
+.\scripts\start-demo.ps1 -Check
+.\scripts\start-demo.ps1
 ```
 
-Open the printed main site at `http://127.0.0.1:3010/`, choose **Open repair workspace**, then **Use demo repository**. Review the consent and start the investigation. The report shows the original checks and the checks after the patch. Download the verified diff or open **Ask about this result** to ask Kiro about the run. Stop with Ctrl+C and wait for cleanup.
-
-Submitting a job sends the fixture's bounded build-entry source (the one build file, at most 4 KiB, plus redacted build output) to live Kiro.
-
-## Public demo repository
-
-`https://github.com/Yash123443/graveyard-npm-repair-fixture`
-
-The default launcher accepts this repository at commit `f3fe0aadbc7b62b28d583e21879ad8bb47f90751`. Its example button fills the URL for you.
-
-The fixture has an inverted guard in its build script. The verified repair changes only that guard.
-
-## Actual support
-
-This is a narrow, bounded demo, not a general repair service.
-
-- Only an operator-pinned public GitHub repository at a full 40-character SHA. No branch, tag or HEAD resolution in the demo.
-- Root `package.json` with `scripts.build` of the form `node FILE` and `scripts.test` of `node --test` or `node --test FILE`.
-- Small lockfile v3, no pre/post hooks, at most 100 files and 1 MiB, and a build that actually fails.
-- One patch class: the complete root build entry file.
-- Anything else ends as `unsupported-repository` or `repository-failing`. Nothing outside the class is executed.
-- A verified repair is not guaranteed even inside the class. Another repository is untested and unverified.
-
-Not implemented: arbitrary-repository acquisition, applying a patch to a real repository, a patch endpoint, API-managed worker supervision, a hosted deployment.
-
-## What was measured
-
-Recorded in [scripts/README.md](scripts/README.md) (Codex, 2026-11-17, one local Windows machine): the launcher ran on ports 3010 and 3011; with live Kiro the pinned fixture repair was verified; the browser downloaded a `.diff` changing only the inverted guard; a wrong URL showed a clear error and created no job; Ctrl+C cleaned up. Earlier backend results (162 tests at the 2026-11-11 baseline, later suites, real-Docker runs) are logged in [.kiro/PROJECT.md](.kiro/PROJECT.md) and [backend/DEVELOPMENT.md](backend/DEVELOPMENT.md). Those logs, not this README, are the source of truth for verification status.
+The launcher prints the local site and workspace URLs. Press **Ctrl+C** in that terminal to stop the demo. See the [launcher guide](scripts/README.md) and [backend development notes](backend/DEVELOPMENT.md) for prerequisites, configuration, and verification commands.
 
 ## Repository map
 
 | Path | Purpose |
 |---|---|
-| `src/` | Frontend: 3D intro, `AppRouter.tsx`, `workspace/` |
-| `public/` | Models and sounds |
-| `scripts/` | Launcher and verification scripts |
-| `backend/` | Fastify 5 / TypeScript / `node:sqlite` API and worker |
-| `.kiro/` | Project record, Kiro usage, specs, steering |
+| `src/` | The 3D cemetery, routing, and repair workspace |
+| `public/` | Artwork, models, fonts, and sound |
+| `backend/` | API, job storage, repair worker, and verification |
+| `scripts/` | Local launch and verification scripts |
+| `.kiro/` | Usage record, project notes, specs, and steering |
 
-## Frontend checks
+## License
 
-```powershell
-node scripts/verify-workspace.mjs
-node scripts/verify-scene.mjs
-```
+Original GRAVEYARD code and documentation are available under the [MIT License](LICENSE). Third-party packages and assets carry their own terms.

@@ -1,5 +1,15 @@
 # Kiro CLI Usage Record
 
+## Hosted judging demo · December 4, 2026
+
+- **Try it:** [GRAVEYARD repair workspace](https://graveyard-nu-silk.vercel.app/#/workspace).
+- **Kiro during development:** Kiro CLI contributed to the backend specs, repair orchestration, tests, and frontend work detailed in the dated entries below.
+- **Kiro at runtime:** The Analyst diagnosed a failing build, the Fixer proposed a patch, and the result chatbot answered from the finished report. The Docker Tester independently ran the build and original tests on a disposable patched copy.
+- **What we verified:** A public Vercel request reached the Azure worker, the pinned fixture returned `repair-verified`, and the live Kiro chatbot explained the change and verification. One request reached the verified result in about 23 seconds. The browser report displayed **Repair verified** and the patch download control.
+- **Deployment work:** Codex configured and checked the Vercel-to-Azure connection. The team authorized the VM and signed Kiro in on Azure. The demo stays online independently of a development laptop while the VM is running.
+
+The entries below preserve the development history. For the current demo, start with this section and the [README](../README.md).
+
 ## December 3, 2026 · Cemetery and live repair rehearsal
 
 Kiro CLI drafted the hand-to-grave particle shaders, carved lanterns, harvest decorations, gate batching, audio lifecycle and cold-start screen. The drafts were integrated and checked locally. The three spell effects now share geometry and draw once per keeper. Their arcs, soil impacts and casting sounds use the same release timing. Gate batching preserved the measured geometry through the swing and reduced its visible batches from 127 to 36.
