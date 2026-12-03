@@ -11,8 +11,8 @@ Official: **Dec 4, 2026, 2:00 pm Pacific = Dec 5, 2026, 3:30 am IST.** Set an ea
 | Requirement | Status |
 |---|---|
 | Functional app URL or working test access | **Open.** Only a local Windows launcher exists (Docker, `kiro-cli`, local images). No hosted URL. Decide: provide a hosted instance, or provide test access instructions and say so plainly. Do not invent a URL. |
-| Public GitHub source with root `.kiro/` tracked | **Release branch needs attention.** The [project repository](https://github.com/Yash123443/Graveyard) is public. Its default branch is `main`, which contains only `.gitattributes` at the checked ref. The working `backend` branch tracks nine `.kiro/` files. Give reviewers the finished source branch and verify it while signed out. |
-| Detectable open-source LICENSE | **Missing.** No `LICENSE` file at the root. Team decision required; this document does not choose one. |
+| Public GitHub source with root `.kiro/` tracked | The release is prepared on `main` with the tracked `.kiro/` files. Verify access to the public repository while signed out. |
+| Detectable open-source LICENSE | [MIT License](../LICENSE) at the root for original code and documentation. |
 | Public YouTube video under 3 min | **Not recorded.** Only a plan below. |
 | Category | Suggested: **Resurrection** (abandoned repositories brought back). Confirm against the rules page. |
 | Kiro use write-up | Draft below. |
@@ -21,8 +21,7 @@ Official: **Dec 4, 2026, 2:00 pm Pacific = Dec 5, 2026, 3:30 am IST.** Set an ea
 
 - Hosted app URL or test-access method: not decided.
 - Public source: [GRAVEYARD](https://github.com/Yash123443/Graveyard). Coordinate which branch becomes the submission branch before sharing the final link.
-- LICENSE: team decision on which license, and whether all contributors agree.
-- Asset rights review: `public/models`, `public/sounds`, `assets-source/` (including `dead-tree.glb`), fonts and any other third-party media need a recorded source and license or permission. Not reviewed here. Confirm each asset can be published under the chosen license, or exclude it.
+- Asset rights review: `public/models`, `public/sounds`, `assets-source/` (including `dead-tree.glb`), fonts and any other third-party media need a recorded source and license or permission. Not reviewed here. Confirm each asset can be distributed under its own terms.
 - Demo fixture `Yash123443/graveyard-npm-repair-fixture`: confirm it is public, owned by the team, and licensed for the demo.
 - YouTube video URL: none yet. Check any music or sound in the video against the rights review.
 - Teammate (frontend) and any contributor consent to publication.

@@ -8,7 +8,7 @@ GRAVEYARD turns an abandoned GitHub repository into a gravestone, then tries to 
 The intro's finale links to the workspace. There is no OAuth. The job token lives in `sessionStorage` only.
 
 > **Status.** This runs locally on Windows. There is no hosted deployment and no recorded video yet. See [docs/submission.md](docs/submission.md) for what is still outstanding.
-> **License.** The repository has no LICENSE file yet. That is an open team decision (see [docs/submission.md](docs/submission.md)).
+> **License.** GRAVEYARD’s original code and documentation are available under the [MIT License](LICENSE). Third-party packages, fonts, models, audio, and other media retain their own terms.
 
 ## How a repair works
 
@@ -21,6 +21,12 @@ The intro's finale links to the workspace. There is no OAuth. The job token live
 A repair is reported as verified only when the Tester observed a passing build and at least one passing test on the patched copy, with confirmed container cleanup. The original repository is never modified (`repair.patchApplied` stays false).
 
 Kiro CLI was also the development tool: Kiro wrote the backend and workspace code from the specs and steering in [.kiro/](.kiro/). See [.kiro/KIRO_USAGE.md](.kiro/KIRO_USAGE.md).
+
+## Deploy the frontend to Vercel
+
+Import the repository with `main` as the production branch and the repository root as the project root. Use the **Vite** preset, build command `pnpm build`, and output directory `dist`.
+
+Vercel serves the cemetery and workspace interface. The full repair flow needs a separate host running the Fastify API and Docker worker with Kiro CLI. Before offering repairs from Vercel, route the site's `/api/*` requests to that host, including rewriting `/api/health` to the backend's `/health` route. The local Vite proxy is used during development.
 
 ## Run the demo (Windows)
 
