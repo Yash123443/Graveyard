@@ -8,23 +8,29 @@ const ts = require('typescript')
 
 /** Exercise the real Fiber reconciler without creating a WebGL context or loading scene assets. */
 async function verifyGravePlacements() {
-  const source = readFileSync(path.join(__dirname, '../src/objects/ScatteredGraves.tsx'), 'utf8')
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  })
+  const load = (file, imports = {}) => {
+    const source = readFileSync(path.join(__dirname, '../src', file), 'utf8')
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    })
+    const exports = {}
+    new Function('exports', 'require', outputText)(exports, key => imports[key] ?? require(key))
+    return exports
+  }
   const textureSet = () => ({ map: new THREE.Texture(), bumpMap: new THREE.Texture() })
+  const graveStories = load('objects/graveStories.ts')
   const imports = {
     './Ground': { groundHeight: () => 0 },
     './CemeteryDressing': { dressingObstacles: [] },
     './DeadTreeCluster': { deadTreeCollision: [] },
-    './graveStories': { graveStories: Array.from({ length: 6 }, () => ({ name: 'Test grave' })) },
+    './graveStories': graveStories,
+    '../animations/guidedWalk': load('animations/guidedWalk.ts', { '../objects/graveStories': graveStories }),
     '../utils/proceduralTextures': { createStoneTextures: textureSet, createRustTextures: textureSet, createFogTexture: () => new THREE.Texture() },
     '../animations/sequence': { seq: { exploration: {} } },
     // These modules drive animation and sound; this test only commits scene objects.
     '../audio/audioManager': {}, '../animations/graveEncounter': {}, './graveProximity': {},
   }
-  const component = {}
-  new Function('exports', 'require', outputText)(component, key => imports[key] ?? require(key))
+  const component = load('objects/ScatteredGraves.tsx', imports)
   const previousDocument = globalThis.document
   const previousAct = globalThis.IS_REACT_ACT_ENVIRONMENT
   globalThis.IS_REACT_ACT_ENVIRONMENT = true

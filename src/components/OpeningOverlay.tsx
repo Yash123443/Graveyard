@@ -3,6 +3,7 @@ import { moveRoam, startGuidedTour, skipToEnding, nudgeScroll, playIntro, seq, s
 import { getAudioStatus, subscribeAudio, toggleAudio, unlockAudio } from '../audio/audioManager'
 import { getRepairResult } from '../integrations/repairResult'
 import { graveStories } from '../objects/graveStories'
+import { GRAVE_STOP_SECONDS } from '../animations/guidedWalk'
 import { GRAVE_READING_SECONDS } from '../animations/graveEncounter'
 import { soulCue, SOUL_STARTS } from '../animations/soulChoreography'
 
@@ -196,7 +197,11 @@ export function OpeningOverlay({ ready }: { ready: boolean }) {
       // at once. The ordinary panel fades before the central record appears.
       const ordinaryFocus = Number(seq.exploration.entered && graveIndex >= 0) * seq.exploration.graveFocus * (1 - smoothstep(0.34, 0.5, seq.exploration.nearMain))
       if (nearbyTrace.current) {
-        const panelFocus = ordinaryFocus * storyFade
+        const reading = seq.guidedWalk.reading
+        const guidedFocus = seq.guided
+          ? smoothstep(0, 0.35, reading) * (1 - smoothstep(GRAVE_STOP_SECONDS - 0.4, GRAVE_STOP_SECONDS, reading))
+          : 1
+        const panelFocus = ordinaryFocus * storyFade * guidedFocus
         nearbyTrace.current.style.opacity = String(panelFocus)
       }
       writeText(exploreTitle.current, seq.guided ? 'GUIDED WALK · FOLLOWING THE LANTERNS' : visited.current.size ? `MEMORIES FOUND · ${visited.current.size} / ${graveStories.length}` : 'EXPLORE THE GROUNDS')

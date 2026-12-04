@@ -5,6 +5,13 @@ export interface GraveStory {
   cause: string
 }
 
+/** Ordered from the entrance toward the ritual clearing. */
+export const graveLocations = [
+  [-8.5, -24], [10, -35], [-12.5, -48], [13.5, -58], [-9, -68], [9, -73],
+] as const
+
+export const graveYaw = (index: number) => Math.sin(index * 3.8) * 0.28
+
 /** Fictional epitaphs for illustrative cemetery props; these are not repository diagnoses. */
 export const graveStories: GraveStory[] = [
   { name: 'THE UNFINISHED PROJECT', inscription: 'Started with ambition. Never reached completion.', story: 'A project started with big ambitions but was abandoned before its main features were completed.', cause: 'INCOMPLETE DEVELOPMENT' },

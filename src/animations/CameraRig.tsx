@@ -10,6 +10,8 @@ import { memorialObstacles } from '../objects/CemeteryMemorials'
 import { lanternObstacles } from '../objects/LanternAvenue'
 import { witchObstacles } from '../objects/WitchCorners'
 import { relicObstacles } from '../objects/HarvestRelics'
+import { graveLocations } from '../objects/graveStories'
+import { finalGraveStop, GRAVE_STOP_SECONDS, GUIDED_WALK_SPEED, guidedWalk, turnToward } from './guidedWalk'
 
 /**
  * The camera is on a rail. Scroll scrubs along it, but the rail is critically
@@ -77,7 +79,7 @@ export function CameraRig() {
     const dt = Math.min(delta, 0.05)
     advanceFinalGraveStory(dt)
     const target = seq.exploration.entered ? seq.cam : Math.min(seq.scroll, cameraLimit(), seq.gateOpen < .985 ? gateStop : 1)
-    seq.cam += (target - seq.cam) * (1 - Math.exp(-dt * 1.6))
+    seq.cam += (target - seq.cam) * (1 - Math.exp(-dt * (seq.guided ? 1.12 : 1.6)))
     const t = Math.min(1, Math.max(0, seq.cam - seq.ending.cameraBack * 0.27))
     position.getPoint(t, p)
     look.getPoint(t, l)
@@ -125,22 +127,53 @@ export function CameraRig() {
         && !witchObstacles.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + 0.72)
         && !relicObstacles.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + 0.72)
     }
+    const touring = seq.guided && !seq.exploration.storyStarted
     if (roamAllowed > 0) {
-      const touring = seq.guided && !seq.exploration.storyStarted
-      if (touring) {
-        roam.targetYaw = Math.atan2(-roam.x, 83 + roam.z)
-        roam.targetPitch = 0.08
-      }
-      const forward = touring ? (roam.z > -71.5 ? 0.85 : 0) : Number(roam.input.forward) - Number(roam.input.back)
+      const forward = Number(roam.input.forward) - Number(roam.input.back)
       const strafe = Number(roam.input.right) - Number(roam.input.left)
       const turn = Number(roam.input.turnRight) - Number(roam.input.turnLeft)
-      roam.targetYaw += turn * dt * 1.2
       const inputLength = Math.hypot(forward, strafe)
-      const magnitude = Math.min(1, inputLength)
-      const walkSpeed = 5.4 * magnitude / Math.max(1, inputLength)
-      const wantedX = (forward * Math.sin(roam.yaw) + strafe * Math.cos(roam.yaw)) * walkSpeed
-      const wantedZ = (-forward * Math.cos(roam.yaw) + strafe * Math.sin(roam.yaw)) * walkSpeed
-      const response = magnitude > 0 ? 13 : 8
+      const walkSpeed = 5.4 / Math.max(1, inputLength)
+      let wantedX = (forward * Math.sin(roam.yaw) + strafe * Math.cos(roam.yaw)) * walkSpeed
+      let wantedZ = (-forward * Math.cos(roam.yaw) + strafe * Math.sin(roam.yaw)) * walkSpeed
+      if (touring) {
+        const walk = seq.guidedWalk
+        const waypoint = guidedWalk[walk.waypoint]
+        const target = waypoint ?? finalGraveStop
+        const dx = target.x - roam.x
+        const dz = target.z - roam.z
+        const distance = Math.hypot(dx, dz)
+        const isStop = !waypoint || target.grave !== undefined
+        const reached = distance < (isStop ? 0.18 : 0.52)
+        const heading = distance > 0.01 ? Math.atan2(dx, -dz) : roam.targetYaw
+        const grave = target.grave === undefined ? undefined : graveLocations[target.grave]
+        const lookAt = grave ?? (!waypoint ? [0, -83] : undefined)
+        const focus = lookAt ? smoothstep(4.5, 0.75, distance) : 0
+        const facing = lookAt ? Math.atan2(lookAt[0] - roam.x, roam.z - lookAt[1]) : heading
+        roam.targetYaw = roam.yaw + turnToward(roam.yaw, heading + turnToward(heading, facing) * focus)
+        roam.targetPitch = (grave ? -0.12 : 0.04) * focus
+
+        // Brake over the last few steps and ease back into motion after a reading stop.
+        const gain = isStop ? 1.25 : 2.35
+        const headingGain = focus > 0 ? 1 : 0.55 + 0.45 * Math.max(0, Math.cos(heading - roam.yaw))
+        const speed = reached ? 0 : Math.min(GUIDED_WALK_SPEED, gain * distance) * headingGain
+        wantedX = speed * dx / Math.max(distance, 0.01)
+        wantedZ = speed * dz / Math.max(distance, 0.01)
+
+        const settled = reached && Math.hypot(roam.velocityX, roam.velocityZ) < 0.08
+          && Math.abs(turnToward(roam.yaw, facing)) < 0.035
+        walk.atFinalStop = !waypoint && settled
+        const canRead = settled && target.grave !== undefined
+          && seq.exploration.nearGrave === target.grave && seq.exploration.graveFocus > 0.9
+        if (canRead) walk.reading += dt
+        if (waypoint && ((!isStop && reached) || walk.reading >= GRAVE_STOP_SECONDS)) {
+          walk.waypoint++
+          walk.reading = 0
+        }
+      } else {
+        roam.targetYaw += turn * dt * 1.2
+      }
+      const response = touring ? 5.5 : wantedX || wantedZ ? 13 : 8
       roam.velocityX = THREE.MathUtils.damp(roam.velocityX, wantedX, response, dt)
       roam.velocityZ = THREE.MathUtils.damp(roam.velocityZ, wantedZ, response, dt)
       const nextX = roam.x + roam.velocityX * dt
@@ -153,16 +186,18 @@ export function CameraRig() {
       roam.velocityX = 0
       roam.velocityZ = 0
     }
-    roam.yaw += (roam.targetYaw - roam.yaw) * (1 - Math.exp(-dt * 5))
-    roam.pitch += (roam.targetPitch - roam.pitch) * (1 - Math.exp(-dt * 5))
+    const lookResponse = 1 - Math.exp(-dt * (touring ? 2.8 : 5))
+    roam.yaw += (roam.targetYaw - roam.yaw) * lookResponse
+    roam.pitch += (roam.targetPitch - roam.pitch) * lookResponse
 
     // during scene 1 the camera creeps forward out of the dark
     const introCreep = (1 - seq.reveal.gate) * 3
     const time = clock.elapsedTime
     const moving = smoothstep(0, 0.06, t)
     // handheld breathing — stronger once the visitor is walking
-    const swayX = Math.sin(time * 0.37) * 0.05 + Math.sin(time * 1.1) * 0.012 * moving
-    const swayY = Math.sin(time * 0.53 + 1) * 0.035 + Math.sin(time * 1.9) * 0.01 * moving
+    const sway = touring ? smoothstep(0.08, 2, Math.hypot(roam.velocityX, roam.velocityZ)) : 1
+    const swayX = (Math.sin(time * 0.37) * 0.05 + Math.sin(time * 1.1) * 0.012 * moving) * sway
+    const swayY = (Math.sin(time * 0.53 + 1) * 0.035 + Math.sin(time * 1.9) * 0.01 * moving) * sway
 
     const freeX = THREE.MathUtils.lerp(roam.x, 0, seq.ending.cameraBack)
     const freeZ = THREE.MathUtils.lerp(roam.z, 34, seq.ending.cameraBack)
@@ -193,7 +228,8 @@ export function CameraRig() {
     if (storyShot > 0) camera.position.lerp(finalShotPosition, storyShot)
     lookTarget.copy(camera.position).add(direction)
     if (storyShot > 0) lookTarget.lerp(finalShotLook, storyShot)
-    camera.lookAt(lookTarget.x + seq.pointer.x * 0.32, lookTarget.y + seq.pointer.y * 0.18, lookTarget.z)
+    const pointerInfluence = touring ? 0 : 1
+    camera.lookAt(lookTarget.x + seq.pointer.x * 0.32 * pointerInfluence, lookTarget.y + seq.pointer.y * 0.18 * pointerInfluence, lookTarget.z)
 
     const cam = camera as THREE.PerspectiveCamera
     const fov = 46 + smoothstep(0.5, 0.75, t) * 7 // subtle widening as we pass through

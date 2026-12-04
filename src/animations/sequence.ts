@@ -20,6 +20,7 @@ const createSequence = () => ({
   reveal: { veil: 1, light: 0, moon: 0, clouds: 0, trees: 0, fog: 0, gate: 0, stars: 0 },
   introDone: false,
   guided: false,
+  guidedWalk: { waypoint: 0, reading: 0, atFinalStop: false },
   /** Scene 2 — user scroll intent (target) and its GSAP-smoothed value. */
   scrollTarget: 0,
   scroll: 0,
@@ -282,6 +283,7 @@ export function advanceFinalGraveStory(delta: number) {
 
 export function startGuidedTour() {
   introTimeline?.progress(1)
+  seq.guidedWalk = { waypoint: 0, reading: 0, atFinalStop: false }
   seq.guided = true
   nudgeScroll(1)
 }

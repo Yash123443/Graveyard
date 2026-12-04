@@ -7,22 +7,20 @@ import { groundHeight } from './Ground'
 import { deadTreeCollision } from './DeadTreeCluster'
 import { createFogTexture, createRustTextures, createStoneTextures } from '../utils/proceduralTextures'
 import { getAudioStatus, playDistantCat, playGraveDiscovery } from '../audio/audioManager'
-import { graveStories } from './graveStories'
+import { graveLocations, graveStories, graveYaw } from './graveStories'
 import { advanceGraveReading, GRAVE_READING_SECONDS } from '../animations/graveEncounter'
+import { guidedWalk } from '../animations/guidedWalk'
 import { selectNearestProximity } from './graveProximity'
 
 interface GraveSpec { x: number; z: number; height: number; scale: number; yaw: number; lean: number; style: number; enterRadius: number; exitRadius: number }
 
 function scatter() {
-  const locations: [number, number][] = [
-    [-8.5, -24], [10, -35], [-12.5, -48], [13.5, -58], [-9, -68], [9, -73],
-  ]
-  return locations.map(([x, z], i): GraveSpec => {
+  return graveLocations.map(([x, z], i): GraveSpec => {
     return {
       x, z,
       height: 1.16 + ((i * 17) % 4) * 0.13,
       scale: 0.98 + ((i * 13) % 4) * 0.08,
-      yaw: Math.sin(i * 3.8) * 0.28,
+      yaw: graveYaw(i),
       lean: Math.sin(i * 2.15) * 0.07 + (i % 3 === 0 ? 0.07 : 0),
       style: i % 4,
       // Every plot owns a slightly different detection envelope. The wider
@@ -296,12 +294,16 @@ export function ScatteredGraves() {
     seq.exploration.nearGrave = nearIndex
     seq.exploration.graveFocus = THREE.MathUtils.damp(seq.exploration.graveFocus, nearIndex >= 0 ? 1 : 0, 5.5, Math.min(delta, 0.05))
     const mainDistance = Math.hypot(camera.position.x, camera.position.y - 2.5, camera.position.z + 83)
+    const finalUnlocked = !seq.guided || seq.guidedWalk.waypoint >= guidedWalk.length
     // The central grave stays a distant landmark, but its record and story
     // remain dormant until the visitor reaches its own clearing.
-    const mainFocus = seq.exploration.storyStarted ? 1 : smoothstep(19, 12.5, mainDistance) * Number(seq.exploration.entered)
+    const mainFocus = seq.exploration.storyStarted ? 1 : smoothstep(19, 12.5, mainDistance) * Number(seq.exploration.entered && finalUnlocked)
     seq.exploration.nearMain = THREE.MathUtils.damp(seq.exploration.nearMain, mainFocus, 4, Math.min(delta, 0.05))
     // Read from the clearing. Walking past or looking away cannot start the ritual.
-    if (seq.exploration.entered && !seq.exploration.storyStarted) {
+    if (seq.guided && !seq.guidedWalk.atFinalStop && !seq.exploration.storyStarted) {
+      mainDwell.current = 0
+      seq.exploration.readingSeconds = 0
+    } else if (seq.exploration.entered && !seq.exploration.storyStarted) {
       camera.getWorldDirection(viewingDirection)
       const horizontalDistance = Math.hypot(camera.position.x, camera.position.z + 83)
       const facing = (-camera.position.x * viewingDirection.x - (camera.position.z + 83) * viewingDirection.z) / Math.max(0.01, horizontalDistance)
