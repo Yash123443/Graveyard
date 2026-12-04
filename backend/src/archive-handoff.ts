@@ -6,7 +6,7 @@
  *
  * Safety rules:
  *  - The target is `<runDir>/<name>`, created non-recursively so it must not exist. `runDir` must
- *    be a real directory (not a symlink) named `run-<12 hex>` (see fixture-workspace.ts).
+ *    be a real directory (not a symlink) with a generated name (see fixture-workspace.ts).
  *  - The archive and the expected commit/file/byte manifest are validated first with a no-op sink,
  *    before the target directory is created. A mismatch writes nothing and returns dir: null.
  *  - extractTar validates the whole archive before the sink is called. The sink re-checks every
@@ -25,9 +25,9 @@
 
 import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
+import { RUN_DIR_RE } from "./fixture-workspace.js";
 import { extractTar, type ExtractLimits, type ExtractSink, type ExtractSummary } from "./tar-extract.js";
 
-const RUN_DIR_RE = /^run-[0-9a-f]{12}$/;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const AUDIT_MAX_DEPTH = 8;

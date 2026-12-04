@@ -157,8 +157,8 @@
  * Whether a repository is public is learned only from the fetch; a private or missing one fails as infrastructure.
  *
  * KIRO INSPECTION REVIEW (browser demo only; written by Kiro without a shell, NOT compiled or run, UNVERIFIED).
- * Set GRAVEYARD_DEMO_KIRO_INSPECT=1 together with GRAVEYARD_DEMO_INSPECT_PUBLIC=1 (scripts/start-demo.ps1 is not changed;
- * set the variable in the shell). Without public inspection, or with any other non-empty value, it fails closed. Default off.
+ * Use scripts/start-demo.ps1 -KiroInspect, or set GRAVEYARD_DEMO_KIRO_INSPECT=1 together with
+ * GRAVEYARD_DEMO_INSPECT_PUBLIC=1. Without public inspection, or with any other non-empty value, it fails closed. Default off.
  * It adds only GRAVEYARD_GITHUB_KIRO_INSPECT=1 to the worker environment (agents are already kiro-v2 in the demo). Each
  * unpinned inspection then sends bounded structured facts ONCE to LIVE Kiro after the acquisition container is proven
  * removed, and stores an advisory overview and next checks next to the deterministic project summary. The pinned repair
@@ -602,11 +602,15 @@ test(
         log.push("mode: default pinned Hello-World");
       }
       const tracewiseImage = process.env[TRACEWISE_IMAGE_VAR];
+      const tracewisePrimary = targetUrl === TRACEWISE_URL && targetCommit === TRACEWISE_COMMIT;
+      const tracewiseAdditional = publicBuild === "1" && targetUrl.toLowerCase() !== TRACEWISE_URL.toLowerCase();
       if (tracewiseImage !== undefined && (
-        !DEMO || targetUrl !== TRACEWISE_URL || targetCommit !== TRACEWISE_COMMIT || !/^sha256:[0-9a-f]{64}$/.test(tracewiseImage)
+        !DEMO || (!tracewisePrimary && !tracewiseAdditional) || !/^sha256:[0-9a-f]{64}$/.test(tracewiseImage)
       )) {
-        throw new FailClosed(`${TRACEWISE_IMAGE_VAR} requires browser demo mode, the approved TRACEWISE pin, and a local immutable image ID`);
+        throw new FailClosed(`${TRACEWISE_IMAGE_VAR} requires browser demo mode, a local immutable image ID, and either the approved TRACEWISE pin or public builds without a conflicting TRACEWISE pin`);
       }
+      const expectedPins = { [targetUrl]: targetCommit };
+      if (tracewiseImage !== undefined) expectedPins[TRACEWISE_URL] = TRACEWISE_COMMIT;
 
       await must("docker daemon check", ["version", "--format", "{{.Server.Version}}"], 15_000).then((r) => log.push(`docker server ${r.stdout.trim()}`));
       for (const img of new Set([PROXY_IMAGE, gitImage, NODE_FIXTURE_IMAGE])) {
@@ -701,7 +705,7 @@ test(
       });
       const cfgDir = writeFixture(dataDir, "cfg", {
         "catalog.json": JSON.stringify({ [PLACEHOLDER_URL]: PLACEHOLDER_FIXTURE }),
-        "github-pins.json": JSON.stringify({ [targetUrl]: targetCommit }),
+        "github-pins.json": JSON.stringify(expectedPins),
       });
       const databasePath = join(dataDir, "ghe2e.sqlite");
       log.push(`temporary workspace: ${dirs.join(", ")}`);
@@ -778,7 +782,9 @@ test(
         throw new FailClosed("registry egress must not be configured in the default mode");
       }
       const pinKeys = Object.keys(gh.pins);
-      if (pinKeys.length !== 1 || gh.pins[targetUrl] !== targetCommit) throw new FailClosed("the worker's pin catalog is not exactly the one expected pin");
+      if (pinKeys.length !== Object.keys(expectedPins).length || pinKeys.some((url) => gh.pins[url] !== expectedPins[url])) {
+        throw new FailClosed("the worker's pin catalog differs from the expected commits");
+      }
       log.push(`worker started (real GithubJobRunner and OperatorEgressGuard, real Docker executor, agents ${REPAIR_REQUESTED ? "kiro-v2 (live Kiro), npm scripts on" : "off"}, ${supported ? "registry egress configured" : "no registry egress"})`);
 
       // ---- Browser demo: serve the real UI against this stack and wait. No job is submitted. ----
@@ -832,15 +838,15 @@ test(
                     : "Choose Use demo repository to load the repository available for this demo.");
                   return;
                 }
-                const isPinned = v.url.toLowerCase() === targetUrl.toLowerCase();
-                if (!isPinned && (!INSPECT_PUBLIC || v.url.toLowerCase() === PLACEHOLDER_URL)) {
+                const pinnedUrl = pinKeys.find((url) => url.toLowerCase() === v.url.toLowerCase());
+                if (pinnedUrl === undefined && (!INSPECT_PUBLIC || v.url.toLowerCase() === PLACEHOLDER_URL)) {
                   sendJson(res, 400, INSPECT_PUBLIC
                     ? "This URL is reserved by the demo harness and cannot be submitted."
                     : "Choose Use demo repository to load the repository available for this demo.");
                   return;
                 }
                 // GitHub names are case-insensitive. Keep the worker's exact pinned key and the submitted consent.
-                const forwarded = isPinned ? JSON.stringify({ ...payload, repoUrl: targetUrl }) : body;
+                const forwarded = pinnedUrl === undefined ? body : JSON.stringify({ ...payload, repoUrl: pinnedUrl });
                 void ensureGateways().then(() => httpCall(apiPort, "POST", "/api/jobs", {}, forwarded).then(
                   (r) => {
                     if (r.status === 202) {
@@ -897,7 +903,9 @@ test(
         console.log(`DEMO  Repository: ${targetUrl}`);
         console.log(`DEMO  Pinned commit ${targetCommit}. Paste the repository URL in the workspace and give consent; no job is submitted for you.`);
         if (tracewiseImage !== undefined) console.log("DEMO  TRACEWISE will build and run its original tests offline using its prepared image.");
-        if (INSPECT_PUBLIC) {
+        if (publicBuild === "1") {
+          console.log("DEMO  Compatible public npm repositories are built and tested offline. Other public repositories receive a source inspection report.");
+        } else if (INSPECT_PUBLIC) {
           console.log("DEMO  Public inspection is on: any other public https://github.com/<owner>/<repo> URL is inspected read-only at its current HEAD (resolved commit and root-file findings; nothing installed, built or run, no model call).");
         }
         if (KIRO_INSPECT) {

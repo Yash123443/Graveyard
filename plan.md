@@ -1,5 +1,7 @@
 # GRAVEYARD — Environment Foundation Plan
 
+This document records the original environment design. The [README](README.md) describes the current Costume Contest release.
+
 ## Scope
 
 This phase establishes the working 3D environment only. It does not implement the repository story, tombstone interaction, AI agents, or the complete landing-page experience.

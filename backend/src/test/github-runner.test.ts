@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openDatabase } from "../db.js";
+import { createRunDir, writeFixture } from "../fixture-workspace.js";
 import { createJob } from "../jobs.js";
 import { generateRawToken } from "../token.js";
 import { JobWorker } from "../worker.js";
@@ -459,6 +460,27 @@ describe("readRootFiles", () => {
     assert.deepEqual(files.unusable, ["build.mjs", "package.json", "test.mjs"]);
     assert.equal(files.packageJson, null);
     assert.equal(calls.length, 2, "only the one regular blob was read");
+  });
+
+  it("checks the nested npm files declared by an install hook without running it", async () => {
+    const root = scripted(`100644 blob ${SHA("1")}\tpackage.json\0`, {
+      [SHA("1")]: proc({ stdout: '{"scripts":{"postinstall":"npm --prefix Frontend install"}}' }),
+      [SHA("2")]: proc({ stdout: '{"name":"frontend"}' }),
+    });
+    const files = await readRootFiles((file, args, options) => {
+      if (!args.includes("Frontend/package.json")) return root.exec(file, args, options);
+      assert.deepEqual(args.slice(-3), ["--", "Frontend/package.json", "Frontend/package-lock.json"]);
+      return Promise.resolve(proc({ stdout: `100644 blob ${SHA("2")}\tFrontend/package.json\0` }));
+    }, handoffInfo());
+    assert.deepEqual(files.nestedNpm, {
+      directory: "Frontend",
+      command: "npm --prefix Frontend install",
+      hasManifest: true,
+      hasLockfile: false,
+      packageJson: '{"name":"frontend"}',
+      packageLock: null,
+      unusable: [],
+    });
   });
 
   it("throws on an unexpected tree entry, a failed read, a timeout and an abort", async () => {
@@ -1044,6 +1066,22 @@ describe("GithubJobRunner through JobWorker: fail-closed paths", () => {
 
 describe("GithubJobRunner.cleanup", () => {
   const req = (): CleanupRequest => ({ jobId: "j", executionId: "abc-1:1", attempt: 1, workerId: null });
+
+  it("recovers the interrupted execution's workspace after verifying container cleanup", async () => {
+    const rig = makeRig();
+    const interrupted = createRunDir(rig.runsRoot, req().executionId);
+    const retry = createRunDir(rig.runsRoot, "abc-1:2");
+    writeFixture(interrupted, "cache", { "package.json": "{}" });
+    const cleanup = rig.git.cleanup;
+    rig.git.cleanup = () => Promise.resolve({ confirmed: false, reason: "container still present" });
+    assert.equal((await rig.runner.cleanup(req())).confirmed, false);
+    assert.equal(existsSync(interrupted), true);
+    rig.git.cleanup = cleanup;
+    assert.equal((await rig.runner.cleanup(req())).confirmed, true);
+    assert.equal(existsSync(interrupted), false);
+    assert.equal(existsSync(retry), true);
+    assert.equal((await rig.runner.cleanup(req())).confirmed, true);
+  });
 
   it("confirms only when the sandbox, git and registry proofs are all confirmed", async () => {
     const rig = makeRig();

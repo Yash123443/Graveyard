@@ -40,6 +40,7 @@
  */
 
 import type { ProcessExecutor, ProcessResult } from "./docker-sandbox.js";
+import { collectLayoutPaths, type ProjectLayout } from "./project-detect.js";
 import type { CleanupProof } from "./runner.js";
 import {
   ACQ_UID_GID,
@@ -107,6 +108,12 @@ export interface HandoffInfo {
   containerName: string;
   commit: string;
   manifest: TreeManifest;
+  /**
+   * Marker paths (package manager, workspace and language files at the root or one directory deep)
+   * collected from the same validated tree listing (project-detect.collectLayoutPaths). Presence only;
+   * used for detection and clearer findings. Absent when the hook is called by a fake or an older caller.
+   */
+  layout?: ProjectLayout;
   dockerBinary: string;
   remainingMs: number;
   signal?: AbortSignal;
@@ -467,6 +474,7 @@ export class GitAcquisition {
           containerName: plan.name,
           commit,
           manifest: manifest.value,
+          layout: collectLayoutPaths(listing.result.stdout),
           dockerBinary: this.docker,
           remainingMs: Math.max(0, ctx.deadline - this.now()),
           ...(signal === undefined ? {} : { signal }),

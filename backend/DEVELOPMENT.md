@@ -2,6 +2,59 @@
 
 Project owner: Yash. Branch: backend.
 
+## 2026-12-04 (later): npm-modern-v1 lock planning and larger reads
+
+Kiro CLI with Claude Opus 5.5 wrote the planner. Codex wired the assessment into the public npm worker and verified it against TRACEWISE. The planner selected 49 root and 54 frontend downloads for Linux x64 with musl. The modern path is advisory. TRACEWISE builds still use the prepared image.
+
+**Planner (`npm-modern-lock.ts`, pure).** `planModernLock(packageJson, lock, { target, includeDev, limits? })` evaluates one npm directory for one explicit target platform (`NODE_ALPINE_X64` = linux/x64/musl, the `node:22-alpine` sandbox). Accepted: lockfile v3 only, scoped and nested `node_modules` keys (depth <= 8), `resolved` exactly the canonical `https://registry.npmjs.org/<name>/-/<unscoped>-<version>.tgz`, exactly one canonical sha512 integrity, known npm entry fields only, range or dist-tag specs only, root maps equal to package.json. `os`/`cpu`/`libc` follow npm-install-checks' `checkPlatform`. A mismatched optional package is skipped, a mismatched required one is refused, and nothing is aliased or rewritten. Edges are resolved with node's lookup rule; the optional-only subtree of a skipped package is skipped; required edges into skipped packages, missing dependencies and extraneous entries are refused. `hasInstallScript` on an installed package is listed in `installScriptsNotRun` (the install always uses `--ignore-scripts`); on a skipped package it is ignored (the `fsevents` marker on Linux). Hard ceilings: package.json 64 KiB, lock 1 MiB, 1500 packages, 200 deps per map, tarball 32 MiB and 512 MiB in total (the last two are for the downloader that does not exist yet). Refusals carry at most 40 findings, at most 5 per code, plus a count for every code. The output plan lists the installs and the distinct downloads by URL. `verifyPlannedTarball` checks one downloaded tarball (planned URL, size, gzip magic, SHA-512 equal to the lock).
+
+**Larger reads (`github-source.ts`).** `readRootFiles(executor, info, { lockfileBytes })` raises the cap for the root and nested `package-lock.json` only (64 KiB to 1 MiB). With the option, every blob read must hash (`gitBlobId`, SHA-1 of `blob <n>\0<bytes>`) to the id `git ls-tree` listed, otherwise the file is unusable. The public npm build mode enables the larger reads for its advisory assessment.
+
+**Advisory findings (`npm-nested-policy.ts`).** The worker adds a `modern-profile-assessed` finding per npm directory when the existing installer declines a repository. Each finding reports the download plan size or the reason planning failed. The assessment targets Linux x64 with musl. The execution policy still controls whether the worker installs dependencies.
+
+**Not done (blockers for running TRACEWISE).** (1) A registry acquisition for the plan. The current one exports the cache as a single base64 JSON line (128 KiB, 8 MiB in dev mode), and its cache verifier accepts at most 8 flat unscoped packages (`tarballKey` builds unscoped URLs only). A real frontend needs tens of MB, so the follow-up must stream tarballs one by one, check each with `verifyPlannedTarball`, and build the cacache on the host. The network-phase container must not run project code. (2) Larger snapshot and tmpfs bounds for the source tree (100 files / 1 MiB now). (3) Install-count checks in the driver for skipped optional packages (`added N` must equal `installs.length`; unobserved). (4) The config variable and wiring for (1) through (3). The cacache key and metadata layout for scoped packages has not been observed.
+
+**Tests.** `src/test/npm-modern-lock.test.ts`: helpers (URLs, canonical integrity, platform semantics, target validation), a Vite-like frontend planned for musl, glibc and arm64, the dev-omitted install set, nested duplicates, per-code refusals, bounded findings, limits, a lock larger than 64 KiB, the tarball check, byte-identity reads (legacy cap kept, substituted blob refused, nested large lock), and the advisory findings. Not run.
+
+```powershell
+cd backend
+pnpm exec tsc -p tsconfig.json
+pnpm exec tsc -p tsconfig.test.json
+node --test dist-test/test/npm-modern-lock.test.js dist-test/test/npm-nested.test.js dist-test/test/github-runner.test.js
+```
+
+## 2026-12-04: project detection and root + child npm installs
+
+Implemented by Kiro CLI with Claude Opus 5.5. Codex compiled and tested the changes separately. An offline Docker fixture installed the root and `Frontend` packages, built, passed its test and confirmed staging and container cleanup. The real TRACEWISE commit was identified as an unsupported repository without its prepared image. The report cited the frontend lockfile size and platform-specific and optional dependencies in the root lockfile.
+
+**Switch.** No new variable. It is part of the existing npm-scripts mode (`GRAVEYARD_GITHUB_NPM_SCRIPTS=1`) and needs configured registry egress. With the mode off, behaviour is unchanged.
+
+**Detection (`project-detect.ts`).** `git-acquisition.ts` now also collects marker paths (root files and files one directory deep, at most 64, never below `node_modules`) from the same validated `ls-tree -r` listing and passes them to the hook as `HandoffInfo.layout`. Detection uses presence only plus the root package.json text. It reports npm, pnpm, Yarn (classic or Berry), Bun, workspaces (`package.json` workspaces, `pnpm-workspace.yaml`, lerna, nx, turbo), other languages (Python, Go, Rust, Java, Ruby, PHP, Elixir, Swift, CMake, Deno, .NET), the declared `scripts.build`/`scripts.test`, install hooks and the nested hook. Unsupported and source-inspected results gain `projectDetection` when a layout exists. A refused npm-scripts plan gets detection findings in front (`package-manager-not-supported`, `workspaces-not-supported`, `install-hook-not-supported`, `nested-install-unsupported`). Detection never makes a repository runnable.
+
+**pnpm and Yarn are detected, not run.** The host verifies only npm cacache exports against package-lock integrities (`npm-registry-cache.ts`). pnpm needs its own store and usually a corepack download of pnpm; Yarn needs its own cache format (Berry also corepack and plugins). Running them would need unverified caches or wider egress. `yarn-classic-policy.ts` stays unwired.
+
+**Root + child layout (`npm-nested-policy.ts`).** Only a root `scripts.postinstall` of exactly `npm --prefix <dir> install` or `npm --prefix <dir> ci` (one plain directory name, never `node_modules`, no extra flags or whitespace) is recognized. That is the TRACEWISE hook `npm --prefix Frontend install`. The hook is never executed. `github-source.ts` reads `<dir>/package.json` and `<dir>/package-lock.json` as raw blobs with the same 64 KiB cap. Root and child are validated independently with the existing gates: the root with only that postinstall removed (any other install script still refuses), the child with its own install scripts refused and no pre/post hook of any declared script. A root with no dependencies and a lock with only its root entry is accepted as "nothing to install". All per-directory bounds are unchanged (at most 8 flat unscoped registry packages, 64 KiB lock, sha512 integrity, no platform-filtered packages).
+
+**Execution.** `GithubJobRunner.runNestedNpmScripts` acquires the root (`<uuid>-npm:<n>`, the job's run directory) and the child (`<uuid>-npmn:<n>`, its own `run-job-<sha256(id)>` directory) strictly one after the other through the unchanged `NpmRegistryAcquisition` (`runAcquisitionsThenOffline` in `registry-pipeline.ts`). The child acquisition gets the child's sanitized manifest only. The snapshot must hold the child files byte for byte and no `<dir>/.npmrc` or `<dir>/npm-shrinkwrap.json`. `NpmScriptsPipeline` mounts the child cache read-only at `/npm-cache-nested` and stages a fixed plan file plus the child manifest. The driver runs `npm ci --offline --ignore-scripts` in the root (skipped for an empty root) and then in `<dir>`, within the one 40 s install budget, checks each `added N packages` against its lock, restores both original manifests for the build, and protects both lockfiles and manifests before the tests. Network `none`, uid, capabilities, memory, pids, time and output bounds are unchanged. No agent or repair verification runs for this layout. Results add `nestedInstall`.
+
+**Cleanup.** The child run directory is removed before the result is recorded; if that fails the job fails as infrastructure. The same 1 GiB free-space guard as public builds applies before it is created. `cleanup()` now also proves the `-npmn` acquisition container absent and removes its run directory, whatever the current plan, so recovery stays deterministic.
+
+**Tests.** `src/test/npm-nested.test.ts` (fakes only): hook recognition, layout collection, pnpm/Yarn/workspaces/non-Node findings, nested plan happy path and empty root, missing/unusable/unsafe child locks, the 8-package bound per directory, child and root hooks, driver install order and caches, count mismatch, tampered child files, plan-file refusals, pipeline pre-flight, the acquisition gate, snapshot binding, runner wiring and recovery. One existing `readRootFiles` test in `github-runner.test.ts` was updated because the child blobs are now read.
+
+**TRACEWISE gap.** TRACEWISE (`76a170d2415cc2bab41874d2781a5b237266d7eb`) has the recognized hook, so it now reaches this path, but it is expected to be reported as `unsupported-repository` with `nested-policy-rejected` or `dependency-policy-rejected` findings, not run. A Vite/React frontend lock normally has hundreds of packages, scoped and nested `node_modules` paths, platform-filtered optional packages (esbuild, rollup) and a lock over 64 KiB; each exceeds the existing operator gate, the 64-file/128 KiB (8 MiB dev) acquisition export, the 8-package cache verifier and the 100-file/1 MiB snapshot. Widening those is a separate, security-relevant change (cache verifier for scoped and nested paths, a platform-selection rule for optional packages, larger export and tmpfs bounds) and was not done. The operator seed-image pilot (`tracewise-pilot.ts`) is unchanged.
+
+**Verify.**
+
+```powershell
+cd backend
+pnpm exec tsc -p tsconfig.json
+pnpm exec tsc -p tsconfig.test.json
+node --test dist-test/test/npm-nested.test.js dist-test/test/npm-scripts.test.js dist-test/test/github-runner.test.js dist-test/test/git-acquisition.test.js
+pnpm test
+```
+
+Real repositories (needs the existing GitHub flow, registry egress and `GRAVEYARD_GITHUB_NPM_SCRIPTS=1`): pin TRACEWISE at the commit above and confirm the stored result lists the exact gate findings for `Frontend/`; pin a small public repo whose root postinstall is `npm --prefix <dir> install` with at most 8 flat packages per directory and confirm `nestedInstall`, two registry acquisitions (`-npm` and `-npmn`) and `verified` or `repository-failing`; pin a pnpm and a Yarn repository and confirm `package-manager-not-supported` with nothing acquired. After each job, `docker ps -a --filter label=graveyard.npm-acquisition-id` must be empty and the runs root must contain no `run-job-*` directory.
+
 ## 2026-11-19: opt-in TypeScript build and test
 
 Kiro CLI implemented the shared opt-in dependency policy, worker wiring, and regression tests. Codex added a bounded 8 MiB cache handoff for lockfiles with dev-only packages, direct Node invocation for simple `tsc` scripts on the existing `noexec` work volume, and the browser demo harness wiring. See the README for the enabled profile and its limits.

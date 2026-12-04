@@ -1,107 +1,55 @@
-# GRAVEYARD: Kiroween 2026 submission notes
+# GRAVEYARD at Kiroween 2026
 
-Internal working document. Nothing here is submitted. Rules: https://kiroween.devpost.com/rules (re-read before submitting; this file summarizes them and could be out of date).
+**Category** — Costume Contest
 
-## Deadline
+**Submission deadline** — December 4 at 2:00 p.m. PST, or December 5 at 3:30 a.m. IST. [Official rules](https://kiroween.devpost.com/rules)
 
-Official: **Dec 4, 2026, 2:00 pm Pacific = Dec 5, 2026, 3:30 am IST.** Set an earlier internal deadline (suggest at least 24 hours before) because the video upload and the repository check are the likely last-minute failures. The team's own internal deadline may differ from this.
+## Submission checklist
 
-## Requirements checklist
+| Requirement | Evidence and status |
+| --- | --- |
+| Working application and judge access | The [hosted workspace](https://graveyard-nu-silk.vercel.app/#/workspace) returned a verified repair and a downloadable diff on December 4. Choose **Use demo repository**, accept the consent notice, and start the investigation. The hosted demo accepts the pinned example. |
+| Public GitHub source | The [public repository](https://github.com/Yash123443/Graveyard) serves main. GitHub reported the repository as public and returned the root tree without authentication. |
+| Open-source license | GitHub detects MIT on the project. The [license file](../LICENSE) covers original code and documentation. Media rights are checked separately. |
+| Root Kiro directory | GitHub returned the root .kiro directory. The repository tracks [specs](../.kiro/specs/backend-foundation/), [steering](../.kiro/steering/), and the [usage record](../.kiro/KIRO_USAGE.md). The local ignore rules do not exclude these files. |
+| Category and written description | Costume Contest. The Devpost text below describes the deployed experience and the verified workflow. |
+| Kiro write-up | Ready to paste below. The dated usage record documents the work Kiro did and the checks performed afterward. |
+| Public YouTube demo | Pending. Upload a public video showing the app working, aim for under three minutes, and add its link to Devpost. Confirm playback while signed out. |
+| Third-party media | Pending clearance for the tree, two recordings, and any artwork without a documented source. The [asset ledger](asset-credits.md) lists the files and available evidence. Use cleared media in the video. |
+| Demo fixture | The [fixture](https://github.com/yash123443/graveyard-npm-repair-fixture/tree/f3fe0aadbc7b62b28d583e21879ad8bb47f90751) is public. GitHub reports no standalone license for it. The project’s MIT license is in the main GRAVEYARD repository. Confirm the team’s permission to use and distribute the fixture separately. |
+| Entrant and team details | Confirm who submits for the team and complete the Devpost eligibility fields. The earliest commit found locally is dated November 1, inside the submission window. The team should confirm the work began during that window and disclose any pre-existing work used. |
+| Optional bonuses | Enter bonuses only if the team meets their separate requirements. The blog is optional for Costume Contest. |
 
-| Requirement | Status |
-|---|---|
-| Functional app URL or working test access | **Open.** Only a local Windows launcher exists (Docker, `kiro-cli`, local images). No hosted URL. Decide: provide a hosted instance, or provide test access instructions and say so plainly. Do not invent a URL. |
-| Public GitHub source with root `.kiro/` tracked | The release is prepared on `main` with the tracked `.kiro/` files. Verify access to the public repository while signed out. |
-| Detectable open-source LICENSE | [MIT License](../LICENSE) at the root for original code and documentation. |
-| Public YouTube video under 3 min | **Not recorded.** Only a plan below. |
-| Category | Suggested: **Resurrection** (abandoned repositories brought back). Confirm against the rules page. |
-| Kiro use write-up | Draft below. |
+The judging rehearsal used the hosted release. The local public-repository experiments are documented in the usage record and development notes. Describe the features a judge can exercise from the submitted link.
 
-## Outstanding links and rights
+## Devpost description
 
-- Hosted app URL or test-access method: not decided.
-- Public source: [GRAVEYARD](https://github.com/Yash123443/Graveyard). Coordinate which branch becomes the submission branch before sharing the final link.
-- Asset rights review: `public/models`, `public/sounds`, `assets-source/` (including `dead-tree.glb`), fonts and any other third-party media need a recorded source and license or permission. Not reviewed here. Confirm each asset can be distributed under its own terms.
-- Demo fixture `Yash123443/graveyard-npm-repair-fixture`: confirm it is public, owned by the team, and licensed for the demo.
-- YouTube video URL: none yet. Check any music or sound in the video against the rights review.
-- Teammate (frontend) and any contributor consent to publication.
+**Inspiration.** An abandoned repository leaves a story behind. We wanted visitors to walk through those stories and investigate a broken build for themselves.
 
-## Devpost description (paste-ready)
+**What it does.** Explore a 3D cemetery, then enter Repository Autopsy and open an investigation. The keepers reveal the diagnosis, patch proposal, and test results as the job progresses. In the final report, the before-and-after ledger shows where the original build failed and which checks passed on the patched copy. Visitors can download the verified diff or ask the result chatbot what changed.
 
-**Inspiration.** Thousands of useful repositories die the same way: the build breaks, nobody fixes it, and the project is buried. We wanted to make that loss visible, then see whether a repair could be proven rather than guessed.
+**Why the costume matters.** The cemetery sets up the investigation. The keeper controls let visitors explore the evidence by role, and the autopsy report turns build and test output into a readable case file. The same flow works with keyboard navigation and on narrow screens.
 
-**What it does.** GRAVEYARD opens in a 3D cemetery where each gravestone is an abandoned repository. At the finale you enter a real repair workspace. You paste a public GitHub repository, consent to sending its build file to Kiro, and watch live stages as the job runs. Kiro CLI acts as Analyst, diagnosing the failure from redacted build evidence, and as Fixer, proposing one bounded patch. A separate Tester, which is not Kiro, applies the patch to a disposable copy and runs the real install, build and tests offline in a Docker container with no network. Only if the patched copy builds and at least one test passes does the workspace show a verified repair and offer a `.diff` download. Your original repository is never modified.
+**How we built it.** React, Three.js, and Vite power the cemetery and workspace. Fastify and SQLite handle jobs, and Docker verifies patch proposals with the original tests. Vercel serves the website and an Azure VM runs the backend and Kiro CLI.
 
-**How we built it.** The frontend is React 19, Three.js and Vite. The backend is Fastify 5, TypeScript and SQLite (`node:sqlite`) with leased jobs, an SSE event feed and an owner-token API. A separate worker runs disposable, non-root Docker containers with dropped capabilities, resource limits and confirmed cleanup. We used Kiro CLI to implement backend and repair-workspace milestones. Kiro CLI also runs inside the product as the Analyst and Fixer.
+**Try it.** Open the [hosted workspace](https://graveyard-nu-silk.vercel.app/#/workspace) and choose **Use demo repository**. Our hosted rehearsal reproduced the build failure, verified a patch in a disposable copy, and returned the diff.
 
-**Challenges.** Safe dependency acquisition. We use a controlled registry-only phase through a single-host proxy, then run everything else with network `none`. We also had to keep failures honest: inconclusive checks are "not run", not failures, and a diagnosis is never presented as a repair.
+## Devpost Kiro write-up
 
-**Accomplishments.** A real end-to-end repair of a pinned public fixture, verified by an independent offline Tester, with a downloadable diff. Fail-closed behavior when Docker, isolation or cleanup cannot be confirmed.
+We used Kiro CLI to develop the backend specification, implement milestone-sized changes, write focused regression tests, and create parts of the Halloween repair interface. Requirements, design, and tasks gave Kiro context about the repair workflow. Steering files recorded the product scope, the repository layout, and the Docker execution rules. The usage record distinguishes Kiro’s contributions from integration, independent testing, and deployment work.
 
-**What we learned.** Bound the agent's inputs and outputs, and verify with something that is not the agent.
+In the live app, Kiro CLI powers the Analyst, Fixer, and result chatbot. The Analyst explains the failing build from bounded evidence. The Fixer proposes a small change. Docker then applies the proposal to a disposable copy and runs the build and original tests. Only a verified result exposes the patch for download. The chatbot answers questions from selected facts in the completed report.
 
-**What's next.** Wider repository classes, applying a verified patch as a pull request, and hosted access.
+[Development and runtime evidence](../.kiro/KIRO_USAGE.md)
 
-**Honest scope.** Supports one narrow class of pinned public Node repositories (root build script `node FILE`, `node --test`, small lockfile v3, at most 100 files and 1 MiB). It is not a general repair service. Today it runs locally, not as a hosted deployment.
+## Video outline
 
-**Built with.** Kiro CLI, React, Three.js, Vite, TypeScript, Fastify, SQLite, Docker, Node.js.
+| Time | Show |
+| --- | --- |
+| 0:00–0:30 | Enter the cemetery, move through the scene, and open Repository Autopsy. |
+| 0:30–0:55 | Choose the hosted demo repository and start a real investigation. |
+| 0:55–1:40 | Show the live progress and the keepers' roles. Label any edited wait. |
+| 1:40–2:20 | Show the failed original build, the passing build and tests after the patch, and the diff. |
+| 2:20–2:45 | Ask the chatbot what changed and show where Kiro specs, steering, and usage are documented. |
 
-## Kiro write-up
-
-Sources: [.kiro/KIRO_USAGE.md](../.kiro/KIRO_USAGE.md), [.kiro/PROJECT.md](../.kiro/PROJECT.md), [.kiro/specs/backend-foundation/](../.kiro/specs/backend-foundation/) (requirements, design, tasks), [.kiro/steering/](../.kiro/steering/) (`product.md`, `tech.md`, `structure.md`).
-
-**Kiro at development time.**
-- Worked in bounded requests, one milestone at a time, with focused context and explicit "do not touch" lists (for example, backend only, no shell, no frontend). The usage record lists each request.
-- Kiro wrote the backend foundation (Fastify app, config, SQLite migrations, token utilities, job routes, cancel, SSE events, lease primitives), the Docker sandbox adapter, node fixture and offline `npm ci` runners, the egress proxy and registry acquisition, the worker and result endpoint, the repair verifier, and the frontend repair workspace (router, API client, SSE parser, job hook, UI).
-- The spec in `.kiro/specs/backend-foundation/` (requirements, design, tasks) was a Kiro-generated draft, condensed and revised. The three steering files were written by Kiro from the project record and design, and they fix the rules every later request had to respect: preserve the 3D scene, backend writes only under `backend/` and `.kiro/`, no Zod beside AJV, network `none` by default, fail closed.
-- Many requests ran with no shell, so Kiro's output was compiled and tested by others, and the usage record keeps "written, not compiled or run" separate from externally verified results. External review applied corrections (for example the Fastify pin, error-handler types, the `json-file` log driver, the IPv4-only proxy fix). Those corrections are not attributed to Kiro.
-- Division of labor stated in the repo: Kiro wrote the code; an external assistant (Codex) reviewed, ran the tests and ran the demo.
-- Credit use was tracked as a snapshot, not a current balance (see the usage file).
-
-**Kiro at run time.** With `GRAVEYARD_WORKER_AGENTS=kiro-v2`, the worker calls the logged-in `kiro-cli` as Analyst and Fixer. It sends only the declared script commands, redacted bounded stage output and the complete build entry file (at most 4 KiB). The Fixer output is a proposal for the complete root build entry file. Oversized proposals are rejected. The independent Tester decides the outcome.
-
-**What Kiro did not do.** It does not verify its own patches, and it does not run repository code.
-
-## Narrated shot list (target 2:40, hard cap 3:00)
-
-Status: **planned, not recorded.** Before recording, do a full rehearsal and use the real run. Keep the real wait honest: speed up the footage with a visible on-screen note, or cut with a caption. Do not stage or fake results.
-
-| Time | Shot | Narration |
-|---|---|---|
-| 0:00 to 0:15 | Cemetery intro: gate opens, camera moves among graves | "Every abandoned repository is a grave. This is GRAVEYARD." |
-| 0:15 to 0:35 | Finale, click OPEN REPAIR WORKSPACE | "Behind the cinematics is a real repair workspace, built with Kiro CLI." |
-| 0:35 to 0:55 | Workspace with Backend online. Paste the demo URL, tick consent | "I paste a public repository whose build is broken, and consent to send its build file to Kiro." |
-| 0:55 to 1:35 | Live event feed: queued, cloning, analyzing, diagnosing | "Kiro, running as Analyst, reads bounded evidence and diagnoses the failure." |
-| 1:35 to 2:05 | Repairing, building, testing, verifying | "Kiro, as Fixer, proposes one patch. A separate Tester, not Kiro, applies it to a disposable copy and runs the build and tests offline in Docker." |
-| 2:05 to 2:25 | Verified repair with diff; click download; open the `.diff` | "Verified. The diff changes only the inverted guard. The original is untouched." |
-| 2:25 to 2:40 | Optional: another URL is refused with the demo gate message. Then `.kiro/` folder | "Support is narrow and honest. Kiro built this from specs and steering, and runs inside it." |
-
-## Recorded local test versus planned video
-
-- **December 3, 2026 rehearsal.** The live workspace on port 3000 returned **Repair verified** for `yash123443/graveyard-npm-repair-fixture`. The original build exited with code 1. The proposed patch replaced one line in `build.js`; the patched build and one original test passed. The report offered the verified diff. The backend test run passed 1,565 tests with 20 skipped.
-- **Recorded (written record, not video):** scripts/README.md logs a local Windows run on 2026-11-17 by Codex: launcher on ports 3010 and 3011, live Kiro repair of the pinned fixture verified, `.diff` downloaded, wrong-URL error shown, Ctrl+C cleanup. That is text evidence of a local run, not a hosted app and not a public video.
-- **Planned:** the YouTube video above. It does not exist. Do not link or claim it until it is public.
-
-## Rehearsal checklist
-
-- [ ] Docker Desktop started (Linux containers) and `node:22-alpine` and `alpine/git:2.47.2` present locally.
-- [ ] `kiro-cli` logged in and credits available (usage file notes throttling is possible).
-- [ ] `pnpm install` done in the root and in `backend/`.
-- [ ] `.\scripts\start-demo.ps1 -Check` exits 0.
-- [ ] Full dry run: launch, submit the demo URL (try lowercase if the mixed-case form is rejected), see a verified repair, download the `.diff`, confirm it changes only the guard.
-- [ ] For the unsupported-URL demonstration, choose **New investigation** and enter a different repository. Confirm the demo explains which repository it accepts.
-- [ ] Ctrl+C cleanup finishes without errors.
-- [ ] Time the run. If the live run is long, plan the speed-up or cut and its caption.
-- [ ] Screen recorder, microphone and resolution checked. No tokens, credentials or personal paths on screen.
-- [ ] Audio and music rights checked for the video.
-- [ ] Total length under 3:00 after export.
-- [ ] Upload to YouTube as public, verify playback while logged out.
-
-## Before submitting
-
-- [ ] LICENSE decision made and file added by the team.
-- [ ] Asset rights review done.
-- [ ] Public repository with `.kiro/` visible on GitHub and the license detected.
-- [ ] Access method for judges decided and tested from a clean machine.
-- [ ] Category chosen, write-up pasted, video link added.
-- [ ] Re-read https://kiroween.devpost.com/rules for any change.
+Before exporting, confirm the audio and artwork are cleared for use and keep tokens or personal account details out of view.

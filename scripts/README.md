@@ -6,10 +6,12 @@ Use PowerShell 7 with Docker Desktop running. From the repository root:
 
 ```powershell
 .\scripts\prepare-tracewise-image.ps1
-.\scripts\start-demo.ps1 -Tracewise -Port 3018 -InspectPublic
+.\scripts\start-demo.ps1 -Tracewise -RunEligiblePublic -Port 3018
 ```
 
 Open the printed workspace URL and submit `https://github.com/Yash123443/TRACEWISE`. Image preparation installs the locked root and `Frontend` dependencies with lifecycle hooks disabled. The workspace runs the build and original tests in disposable containers without networking. The image is tied to the approved commit `76a170d2415cc2bab41874d2781a5b237266d7eb`.
+
+`-RunEligiblePublic` also enables offline builds and tests for other compatible public npm repositories. Use `-InspectPublic` in its place to get source reports for all other repositories.
 
 ## Build compatible public npm repositories
 
@@ -18,6 +20,10 @@ Open the printed workspace URL and submit `https://github.com/Yash123443/TRACEWI
 ```
 
 Submit a public GitHub URL in the workspace. GRAVEYARD resolves the commit and runs the offline build and tests when the repository fits the existing npm profile. A compatible project needs a root npm v3 lockfile, supported dependencies and build and test scripts. Projects outside that profile receive inspection findings. Automatic public builds do not call the repair agents.
+
+If the local TRACEWISE image is already prepared, this launcher also enables the approved TRACEWISE commit while keeping the repair demo available. Public builds pause when the workspace drive has less than 1 GiB free. Per-job snapshots and dependency caches are removed after the run. If the worker restarts with an interrupted job in its database, it can recover that execution's workspace after confirming its containers are gone.
+
+Add `-KiroInspect` to request a live Kiro explanation and suggested next checks for source-only inspection reports. This option sends bounded inspection facts and declared commands to Kiro. It can also be used on its own to enable public inspection.
 
 ## Run the repair demo
 

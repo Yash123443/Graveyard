@@ -106,3 +106,73 @@ export async function runRegistryThenOffline(
     pipeline,
   };
 }
+
+export interface MultiRegistryPipelineDeps {
+  acquire: (req: RegistryAcquisitionRequest) => Promise<RegistryAcquisitionResult>;
+  /** Builds the offline pipeline for the verified cache directories, in acquisition order. May throw: not-run. */
+  makePipeline: (cacheDirs: readonly string[]) => { run(req: PipelineRequest): Promise<ControlledPipelineResult> };
+}
+
+export interface MultiRegistryPipelineRequest {
+  /** One to two acquisitions (root and child of a root + child layout), each with its own id and run directory. */
+  acquisitions: readonly RegistryAcquisitionRequest[];
+  pipeline: PipelineRequest;
+}
+
+export type MultiRegistryPipelineResult = {
+  status: PipelineVerdict;
+  decidedBy: "acquisition" | "pipeline";
+  detail: string;
+  /** Results of the acquisitions that were attempted, in order. A refusal stops the sequence. */
+  acquisitions: RegistryAcquisitionResult[];
+  pipeline: ControlledPipelineResult | null;
+};
+
+const MAX_ACQUISITIONS = 2;
+
+/**
+ * The same gate as runRegistryThenOffline, for several directories: every acquisition runs strictly in
+ * order and must report `acquired` with confirmed cleanup and removed staging before the next one
+ * starts; all execution ids and run directories must be distinct from each other, and the ids distinct
+ * from the offline stage's. Only then is the offline pipeline built (with every cache directory) and run.
+ * Any refusal is `not-run`; an inconclusive acquisition is never reported as a failure of the package.
+ */
+export async function runAcquisitionsThenOffline(
+  deps: MultiRegistryPipelineDeps,
+  req: MultiRegistryPipelineRequest,
+): Promise<MultiRegistryPipelineResult> {
+  const results: RegistryAcquisitionResult[] = [];
+  const notRun = (detail: string): MultiRegistryPipelineResult => ({ status: "not-run", decidedBy: "acquisition", detail, acquisitions: results, pipeline: null });
+  const list = req.acquisitions;
+  if (list.length < 1 || list.length > MAX_ACQUISITIONS) return notRun("between one and two dependency acquisitions are required; nothing was started");
+  const ids = new Set(list.map((a) => a.executionId));
+  const dirs = new Set(list.map((a) => a.runDir));
+  if (ids.size !== list.length || dirs.size !== list.length || ids.has(req.pipeline.executionId)) {
+    return notRun("each acquisition needs its own execution id and run directory, different from the offline stage's; nothing was started");
+  }
+  const cacheDirs: string[] = [];
+  for (const a of list) {
+    if (a.signal?.aborted === true) return notRun("cancelled before the next acquisition; the offline stage was not started");
+    const r = await deps.acquire(a);
+    results.push(r);
+    if (r.kind !== "acquired") return notRun(`acquisition ${results.length} of ${list.length} did not complete (${r.kind}); the offline stage was not started`);
+    if (r.cleanup === null || !r.cleanup.confirmed || r.stagingRemoved !== true) {
+      return notRun("an acquisition reported success without confirmed cleanup; the offline stage was not started");
+    }
+    cacheDirs.push(r.cacheDir);
+  }
+  let pipeline: ControlledPipelineResult;
+  try {
+    pipeline = await deps.makePipeline(cacheDirs).run(req.pipeline);
+  } catch {
+    return { status: "not-run", decidedBy: "pipeline", detail: "the offline stage could not be constructed or raised an error", acquisitions: results, pipeline: null };
+  }
+  const added = results.map((r) => (r.kind === "acquired" ? r.packagesAdded : 0)).join(" + ");
+  return {
+    status: pipeline.status,
+    decidedBy: "pipeline",
+    detail: `acquired ${added} package(s) through the registry proxy in ${results.length} acquisition(s); offline stage: ${pipeline.reason}`,
+    acquisitions: results,
+    pipeline,
+  };
+}

@@ -78,13 +78,24 @@
  * compiled or run. The root build.mjs flow above is unchanged and is taken whenever package.json has
  * no `scripts`.
  *
+ * Root + child npm layout (written without a shell, NOT compiled or run). Inside npm-scripts mode, a
+ * root package.json whose `scripts.postinstall` is exactly `npm --prefix <dir> install|ci` is planned
+ * by npm-nested-policy.ts: the root and `<dir>` are validated independently with the existing gates
+ * and bounds, the hook is never executed, both are acquired through the same registry-only flow (the
+ * child under `<uuid>-npmn:<n>` into its own deterministic run directory, removed before the result
+ * is recorded and proven absent by cleanup()), and the offline container installs both with
+ * `npm ci --offline --ignore-scripts` before `npm run build` / `npm run test`. No agent or repair
+ * verification is used for this layout. Results gain `nestedInstall`; unsupported and inspected
+ * results gain a descriptive `projectDetection` (project-detect.ts) when the tree layout is known.
+ *
  * @module github-runner
  */
 
 import { randomBytes } from "node:crypto";
+import { statfsSync } from "node:fs";
 import { GIT_SHA_RE, sanitize, type TreeManifest } from "./acquisition-policy.js";
 import type { ControlledPipelineResult } from "./controlled-pipeline.js";
-import { createRunDir, removeRunDir, writeFixture } from "./fixture-workspace.js";
+import { cleanupExecutionRunDir, createRunDir, removeRunDir, writeFixture } from "./fixture-workspace.js";
 import type { AcquisitionRequest, AcquisitionResult, HandoffInfo } from "./git-acquisition.js";
 import { analyzeRootFiles, emptyFacts, projectAnalysis, type Analysis, type RootFiles } from "./github-analysis.js";
 import { NODE_FIXTURE_IMAGE } from "./node-fixture-runner.js";
@@ -97,13 +108,16 @@ import {
   type PipelineLike,
   type SourceFile,
 } from "./pipeline-runner.js";
-import { runRegistryThenOffline } from "./registry-pipeline.js";
+import { runAcquisitionsThenOffline, runRegistryThenOffline } from "./registry-pipeline.js";
 import type { CleanupProof, CleanupRequest, JobProgress, JobRunner, RunContext, RunOutcome } from "./runner.js";
 import { judgeScriptsRun, scriptsUnsupportedPayload } from "./npm-scripts-flow.js";
-import { declaresScripts, planNpmScripts, NPM_SCRIPTS_RUN_MODE, type ScriptsFinding, type ScriptsPlan } from "./npm-scripts-policy.js";
+import { declaresScripts, NPM_SCRIPTS_RUN_MODE, type NestedChildPlan, type ScriptsFinding, type ScriptsPlan, type ScriptsPlanOk } from "./npm-scripts-policy.js";
+import { nestedResultSection, planScriptsProject, type ModernProfileOption } from "./npm-nested-policy.js";
+import type { NestedPipelineOptions } from "./npm-scripts-pipeline.js";
+import { detectProject, projectDetectionSection } from "./project-detect.js";
 import { parseBuildEntryScript, parseRepairTestScript } from "./build-entry.js";
 import { applyRepairStep, deriveRepairExecutionId, runNpmScriptsRepairStep } from "./npm-scripts-repair.js";
-import type { SnapshotOutcome } from "./npm-scripts-snapshot.js";
+import type { SnapshotExpectation, SnapshotOutcome } from "./npm-scripts-snapshot.js";
 import { inspectedStaticSiteSection, staticSiteResultPayload, type StaticSiteAudit, type StaticSiteRead } from "./static-site-audit.js";
 import type { InspectionReview } from "./agent-contract.js";
 import type { AgentOutcome, InspectionReviewRequest } from "./kiro-agent.js";
@@ -119,11 +133,13 @@ const EVIDENCE_TEXT_BYTES = 3500;
  * run offline in the network-none container. No agent is used and nothing is ever patched.
  */
 export interface NpmScriptsOptions {
+  /** Advisory assessment for repositories rejected by the execution policy. */
+  modernProfile?: ModernProfileOption;
   /** Exports the checked-out commit as a bounded, audited snapshot below `runDir` (npm-scripts-snapshot.exportSnapshot). */
   exportSnapshot: (
     info: HandoffInfo,
     runDir: string,
-    expect: { packageJson: string; packageLock: string },
+    expect: SnapshotExpectation,
   ) => Promise<SnapshotOutcome>;
   /** Builds the offline pipeline for one snapshot with the host-verified cache. */
   makePipeline: (a: {
@@ -134,6 +150,8 @@ export interface NpmScriptsOptions {
     expectedPackages: number;
     /** Present (true) only for a plan made with the shared dev-dependency option; absent: legacy. */
     allowDevDependencies?: true;
+    /** Root + child layout only (npm-nested-policy.ts): the child's manifest, verified cache and counts. */
+    nested?: NestedPipelineOptions;
   }) => PipelineLike;
   /**
    * The ONE shared dev-dependency policy option for this mode (npm-lock-policy.ts NpmDependencyPolicy).
@@ -184,7 +202,7 @@ export interface GithubRunnerOptions {
    * fixtures). Absent: off, behaviour unchanged. Requires `registry` to be non-null to do anything.
    */
   npmScripts?: NpmScriptsOptions;
-  /** Existing real directory owned by the worker; each job gets one `run-<12 hex>` directory in it. */
+  /** Existing real directory owned by the worker; each execution gets one workspace in it. */
   runsRoot: string;
   /** Local image with `git` and `sleep` (never pulled). */
   gitImage: string;
@@ -225,6 +243,45 @@ export function deriveRegistryExecutionId(executionId: string): string | null {
   const m = /^([A-Za-z0-9][A-Za-z0-9-]{0,90}):([0-9]{1,6})$/.exec(executionId);
   if (m === null) return null;
   return `${m[1] as string}-npm:${m[2] as string}`;
+}
+
+/**
+ * The child acquisition of a root + child layout needs its own id: `<uuid>-npmn:<n>`. It also names
+ * the child's own run directory (createRunDir), so recovery can prove both absent deterministically.
+ */
+export function deriveNestedRegistryExecutionId(executionId: string): string | null {
+  const m = /^([A-Za-z0-9][A-Za-z0-9-]{0,90}):([0-9]{1,6})$/.exec(executionId);
+  if (m === null) return null;
+  return `${m[1] as string}-npmn:${m[2] as string}`;
+}
+
+/** Same threshold as the unpinned public build guard. False when the volume cannot be read. */
+function hasFreeWorkspace(root: string): boolean {
+  try {
+    const volume = statfsSync(root, { bigint: true });
+    return volume.bavail * volume.bsize >= 1024n ** 3n;
+  } catch {
+    return false;
+  }
+}
+
+/** What the exported snapshot must contain: the root blobs and, for a nested plan, the child's. */
+function snapshotExpectation(read: RootFiles, plan: ScriptsPlanOk): SnapshotExpectation | null {
+  if (read.packageJson === null || read.packageLock === null) return null;
+  const n = plan.nested;
+  return {
+    packageJson: read.packageJson,
+    packageLock: read.packageLock,
+    ...(n === undefined ? {} : { nested: { directory: n.directory, packageJson: n.originalPackageJson, packageLock: n.packageLock } }),
+  };
+}
+
+/** The descriptive project detection for a stored result, only when the tree layout was available. */
+function detectionSection(files: RootFiles | null | undefined): Record<string, unknown> | null {
+  if (files === null || files === undefined || files.layout === undefined) return null;
+  return projectDetectionSection(
+    detectProject({ layout: files.layout, packageJson: files.packageJson, nestedPackageJson: files.nestedNpm?.packageJson ?? null }),
+  );
 }
 
 function notRunPipeline(executionId: string, detail: string): ControlledPipelineResult {
@@ -286,6 +343,8 @@ export interface NpmScriptsRootChecks {
   repairBuildEntry?: string | null;
   /** True when scripts.test is exactly `node --test` or `node --test FILE` (the verified repair needs it). */
   repairTestScript?: boolean;
+  /** Present for a root + child plan: the child directory installed instead of running the root hook. */
+  nestedDirectory?: string;
 }
 
 export function npmScriptsRootChecks(plan: ScriptsPlan): NpmScriptsRootChecks {
@@ -298,6 +357,7 @@ export function npmScriptsRootChecks(plan: ScriptsPlan): NpmScriptsRootChecks {
     expectedPackages: plan.expectedPackages,
     repairBuildEntry: parseBuildEntryScript(plan.buildScript),
     repairTestScript: parseRepairTestScript(plan.testScript) !== null,
+    ...(plan.nested === undefined ? {} : { nestedDirectory: plan.nested.directory }),
   };
 }
 
@@ -369,7 +429,7 @@ export class GithubJobRunner implements JobRunner {
 
     let runDir: string;
     try {
-      runDir = createRunDir(this.o.runsRoot);
+      runDir = createRunDir(this.o.runsRoot, ctx.executionId);
     } catch {
       return infra("A run directory could not be created; nothing was fetched.");
     }
@@ -414,10 +474,9 @@ export class GithubJobRunner implements JobRunner {
       // Opt-in npm-scripts mode: export the bounded snapshot only when the two root files already
       // pass the profile policy, so an unsupported repository never has any tree copied to the host.
       if (scripts !== undefined && this.o.registry !== null && declaresScripts(read.packageJson)) {
-        const plan = planNpmScripts(read, { dependencyAcquisition: true, allowDevDependencies: scripts.allowDevDependencies === true });
-        if (plan.ok && read.packageJson !== null && read.packageLock !== null) {
-          box.snapshot = await scripts.exportSnapshot(info, runDir, { packageJson: read.packageJson, packageLock: read.packageLock });
-        }
+        const plan = planScriptsProject(read, { dependencyAcquisition: true, allowDevDependencies: scripts.allowDevDependencies === true });
+        const expect = plan.ok ? snapshotExpectation(read, plan) : null;
+        if (expect !== null) box.snapshot = await scripts.exportSnapshot(info, runDir, expect);
       }
     });
     const acq = await git.acquire({
@@ -454,7 +513,7 @@ export class GithubJobRunner implements JobRunner {
       return this.runNpmScripts(ctx, report, commit, runDir, registryId, files, box.snapshot, scripts, null);
     }
     const analysis = analyzeRootFiles(files, { dependencyAcquisition: this.o.registry !== null });
-    if (!analysis.supported) return this.finishUnsupported(report, ctx.repoUrl, commit, analysis);
+    if (!analysis.supported) return this.finishUnsupported(report, ctx.repoUrl, commit, analysis, files);
 
     const registry = this.o.registry;
     if (registry === null || files.packageJson === null || files.packageLock === null || files.buildMjs === null) {
@@ -562,11 +621,12 @@ export class GithubJobRunner implements JobRunner {
     scripts: NpmScriptsOptions,
     unpinned: UnpinnedRunState | null,
   ): Promise<RunOutcome> {
-    const plan = planNpmScripts(files, {
+    const plan = planScriptsProject(files, {
       dependencyAcquisition: this.o.registry !== null,
       allowDevDependencies: scripts.allowDevDependencies === true,
+      ...(scripts.modernProfile === undefined ? {} : { modernProfile: scripts.modernProfile }),
     });
-    if (!plan.ok) return this.finishScriptsUnsupported(report, ctx.repoUrl, commit, plan.findings, unpinned !== null);
+    if (!plan.ok) return this.finishScriptsUnsupported(report, ctx.repoUrl, commit, plan.findings, unpinned !== null, files);
     const registry = this.o.registry;
     const packageLock = files.packageLock;
     if (registry === null || packageLock === null) return infra("The npm-scripts check and the inputs disagree; nothing was run.");
@@ -578,9 +638,14 @@ export class GithubJobRunner implements JobRunner {
         commit,
         [{ code: "source-snapshot-refused", detail: sanitize(snapshot.reason, 200) }],
         unpinned !== null,
+        files,
       );
     }
     if (ctx.signal.aborted) return ABORTED;
+    const nestedPlan = plan.nested;
+    if (nestedPlan !== undefined) {
+      return this.runNestedNpmScripts(ctx, report, commit, runDir, registryId, plan, nestedPlan, packageLock, snapshot, scripts, unpinned);
+    }
 
     if (!report.stage("building", "dependencies are fetched through the registry-only proxy, then install, npm run build and npm run test run offline in a disposable container")) {
       return ABORTED;
@@ -675,6 +740,152 @@ export class GithubJobRunner implements JobRunner {
   }
 
   /**
+   * Root + child layout (npm-nested-policy.ts). The root's recognized `npm --prefix <dir> install|ci`
+   * hook is never run. Each directory's dependencies are acquired separately through the same
+   * registry-only acquisition (root under `<uuid>-npm:<n>` into the job's run directory, the child
+   * under `<uuid>-npmn:<n>` into its own deterministic run directory), strictly one after the other,
+   * and the single offline container installs both with `npm ci --offline --ignore-scripts` before the
+   * root's `npm run build` and `npm run test`. The child's run directory is removed before anything is
+   * recorded; cleanup() proves it and the child acquisition container absent after a crash. No agent
+   * and no repair verification are used for this layout.
+   */
+  private async runNestedNpmScripts(
+    ctx: RunContext,
+    report: JobProgress,
+    commit: string,
+    runDir: string,
+    registryId: string,
+    plan: ScriptsPlanOk,
+    nested: NestedChildPlan,
+    packageLock: string,
+    snapshot: Extract<SnapshotOutcome, { kind: "extracted" }>,
+    scripts: NpmScriptsOptions,
+    unpinned: UnpinnedRunState | null,
+  ): Promise<RunOutcome> {
+    const registry = this.o.registry;
+    if (registry === null) return infra("The npm-scripts check and the inputs disagree; nothing was run.");
+    const nestedId = deriveNestedRegistryExecutionId(ctx.executionId);
+    if (nestedId === null) return infra("The execution id has an unexpected form; nothing was fetched for the nested package.");
+    if (!hasFreeWorkspace(this.o.runsRoot)) {
+      return infra("Builds are paused because the workspace drive has less than 1 GiB free. Nothing was fetched for the nested package.");
+    }
+    let created: string | null = null;
+    try {
+      created = createRunDir(this.o.runsRoot, nestedId);
+    } catch {
+      created = null;
+    }
+    if (created === null) return infra("A run directory for the nested package could not be created; nothing was fetched.");
+    const nestedRunDir: string = created;
+    let pending = true;
+    const dropNested = (): boolean => {
+      if (!pending) return true;
+      let removed = false;
+      try {
+        removed = removeRunDir(this.o.runsRoot, nestedRunDir).removed;
+      } catch {
+        removed = false;
+      }
+      if (removed) pending = false;
+      return removed;
+    };
+
+    try {
+      if (!report.stage("building", `dependencies of the root and of ${nested.directory}/ are fetched separately through the registry-only proxy, then both are installed offline with install scripts disabled and npm run build and npm run test run in a disposable container`)) {
+        return ABORTED;
+      }
+      const rootInstall = plan.rootInstall !== false;
+      const dev = plan.allowDevDependencies === true;
+      const acquisitions: RegistryAcquisitionRequest[] = [];
+      if (rootInstall) {
+        acquisitions.push({
+          executionId: registryId,
+          fixture: OPERATOR_FIXTURE_ID,
+          operatorFixture: { packageJson: plan.sanitizedPackageJson, packageLock },
+          ...(plan.lockRootEngines === true ? { allowLockRootEngines: true } : {}),
+          ...(dev ? { allowDevDependencies: true } : {}),
+          image: NODE_FIXTURE_IMAGE,
+          runDir,
+          signal: ctx.signal,
+        });
+      }
+      acquisitions.push({
+        executionId: nestedId,
+        fixture: OPERATOR_FIXTURE_ID,
+        // The child's sanitized manifest only: its scripts never reach dependency acquisition either.
+        operatorFixture: { packageJson: nested.sanitizedPackageJson, packageLock: nested.packageLock },
+        ...(nested.lockRootEngines ? { allowLockRootEngines: true } : {}),
+        ...(nested.allowDevDependencies === true ? { allowDevDependencies: true } : {}),
+        image: NODE_FIXTURE_IMAGE,
+        runDir: nestedRunDir,
+        signal: ctx.signal,
+      });
+      const res = await runAcquisitionsThenOffline(
+        {
+          acquire: (r) => registry.acquire(r),
+          makePipeline: (cacheDirs) => {
+            const childCache = cacheDirs[cacheDirs.length - 1];
+            const rootCache = rootInstall ? cacheDirs[0] : childCache;
+            if (childCache === undefined || rootCache === undefined) throw new Error("missing cache directory");
+            return scripts.makePipeline({
+              runDir,
+              snapshot: snapshot.name,
+              cacheDir: rootCache,
+              installManifest: plan.sanitizedPackageJson,
+              expectedPackages: plan.expectedPackages,
+              ...(dev ? { allowDevDependencies: true as const } : {}),
+              nested: {
+                directory: nested.directory,
+                installManifest: nested.sanitizedPackageJson,
+                cacheDir: childCache,
+                expectedPackages: nested.expectedPackages,
+                rootInstall,
+                ...(nested.allowDevDependencies === true ? { allowDevDependencies: true } : {}),
+              },
+            });
+          },
+        },
+        { acquisitions, pipeline: { executionId: ctx.executionId, fixture: snapshot.name, signal: ctx.signal } },
+      );
+      if (ctx.signal.aborted) return ABORTED;
+      // The child's cache is not needed any more. Remove it before anything is recorded.
+      if (!dropNested()) return infra("The nested package's dependency workspace could not be removed, so no result was recorded.");
+      if (res.pipeline === null) return infra(`The npm scripts run did not start. ${sanitize(res.detail, 200)}`);
+
+      if (!report.stage("testing", "the Tester judges the observed stage results")) return ABORTED;
+      const judged = judgeScriptsRun({
+        pipeline: res.pipeline,
+        executionId: ctx.executionId,
+        repoUrl: ctx.repoUrl,
+        commit,
+        plan,
+        snapshot: {
+          name: snapshot.name,
+          files: snapshot.files,
+          directories: snapshot.directories,
+          totalBytes: snapshot.totalBytes,
+          archiveSha256: snapshot.archiveSha256,
+        },
+      });
+      if (judged.kind === "infrastructure") return infra(judged.reason);
+      const baseNotes = Array.isArray(judged.payload["notes"]) ? (judged.payload["notes"] as unknown[]) : [];
+      const payload: Record<string, unknown> = {
+        ...judged.payload,
+        nestedInstall: nestedResultSection(plan),
+        notes: [
+          ...baseNotes,
+          `The root install hook \`${nested.hookCommand}\` was not run. ${plan.rootInstall === false ? "The root lock lists no packages, so only" : "After the root package,"} ${nested.directory}/ was installed with \`npm ci --offline --ignore-scripts\` from its own lockfile and its own verified cache. Each directory passed the dependency policy on its own.`,
+          "No repair is proposed or verified for a root plus child layout.",
+        ],
+      };
+      if (unpinned !== null) return report.result(relabelUnpinnedBuild(payload, ctx.repoUrl, commit)) ? { kind: "completed" } : ABORTED;
+      return report.result(payload) ? { kind: "completed" } : ABORTED;
+    } finally {
+      dropNested();
+    }
+  }
+
+  /**
    * Static site profile result. Reached only when the acquisition container was proven removed and the
    * commit equals the pin. Diagnostics only: nothing was executed, no repair is claimed, and the
    * verdict is distinct from "unsupported-repository" and from any pass.
@@ -689,8 +900,11 @@ export class GithubJobRunner implements JobRunner {
     commit: string,
     findings: readonly ScriptsFinding[],
     unpinned = false,
+    files: RootFiles | null = null,
   ): RunOutcome {
-    const payload = scriptsUnsupportedPayload(repoUrl, commit, findings);
+    const base = scriptsUnsupportedPayload(repoUrl, commit, findings);
+    const detection = detectionSection(files);
+    const payload = detection === null ? base : { ...base, projectDetection: detection };
     return report.result(unpinned ? relabelUnpinnedBuild(payload, repoUrl, commit) : payload) ? { kind: "completed" } : ABORTED;
   }
 
@@ -712,7 +926,11 @@ export class GithubJobRunner implements JobRunner {
       registryId !== null
     ) {
       try {
-        run = { runDir: createRunDir(this.o.runsRoot), registryId };
+        const volume = statfsSync(this.o.runsRoot, { bigint: true });
+        if (volume.bavail * volume.bsize < 1024n ** 3n) {
+          return infra("Public builds are paused because the workspace drive has less than 1 GiB free. No temporary files were created.");
+        }
+        run = { runDir: createRunDir(this.o.runsRoot, ctx.executionId), registryId };
       } catch {
         return infra("The public build run directory is unavailable. Nothing was executed.");
       }
@@ -752,9 +970,10 @@ export class GithubJobRunner implements JobRunner {
       // passes, through the same npm-scripts seam a pinned run uses. Nothing is exported otherwise.
       const seam = this.o.npmScripts;
       if (run !== null && seam !== undefined && GIT_SHA_RE.test(info.commit) && declaresScripts(read.packageJson)) {
-        const plan = planNpmScripts(read, { dependencyAcquisition: true, allowDevDependencies: seam.allowDevDependencies === true });
-        if (plan.ok && read.packageJson !== null && read.packageLock !== null) {
-          box.snapshot = await seam.exportSnapshot(info, run.runDir, { packageJson: read.packageJson, packageLock: read.packageLock });
+        const plan = planScriptsProject(read, { dependencyAcquisition: true, allowDevDependencies: seam.allowDevDependencies === true });
+        const expect = plan.ok ? snapshotExpectation(read, plan) : null;
+        if (expect !== null) {
+          box.snapshot = await seam.exportSnapshot(info, run.runDir, expect);
           box.snapshotCommit = info.commit;
         }
       }
@@ -805,9 +1024,11 @@ export class GithubJobRunner implements JobRunner {
     const analysis = analyzeRootFiles(files, { dependencyAcquisition });
     // Use the same profile for both the compatibility report and automatic runs.
     if (this.o.npmScripts !== undefined && declaresScripts(files.packageJson)) {
-      const plan = planNpmScripts(files, {
+      const { allowDevDependencies, modernProfile } = this.o.npmScripts;
+      const plan = planScriptsProject(files, {
         dependencyAcquisition,
-        allowDevDependencies: this.o.npmScripts.allowDevDependencies === true,
+        allowDevDependencies: allowDevDependencies === true,
+        ...(modernProfile === undefined ? {} : { modernProfile }),
       });
       if (
         run !== null &&
@@ -926,10 +1147,12 @@ export class GithubJobRunner implements JobRunner {
     };
     if (siteSection !== null) Object.assign(payload, siteSection.fields);
     if (kiroReview !== null) payload["kiroReview"] = kiroReview;
+    const detection = detectionSection(review.files);
+    if (detection !== null) payload["projectDetection"] = detection;
     return report.result(payload) ? { kind: "completed" } : ABORTED;
   }
 
-  private finishUnsupported(report: JobProgress, repoUrl: string, commit: string, analysis: Analysis): RunOutcome {
+  private finishUnsupported(report: JobProgress, repoUrl: string, commit: string, analysis: Analysis, files: RootFiles | null = null): RunOutcome {
     const payload: Record<string, unknown> = {
       verdict: "unsupported-repository",
       sourceKind: "github-pinned",
@@ -940,6 +1163,8 @@ export class GithubJobRunner implements JobRunner {
         "Unsupported means outside this worker's narrow supported class. It is not a verdict that the repository is broken or fixable.",
       ],
     };
+    const detection = detectionSection(files);
+    if (detection !== null) payload["projectDetection"] = detection;
     return report.result(payload) ? { kind: "completed" } : ABORTED;
   }
 
@@ -973,6 +1198,20 @@ export class GithubJobRunner implements JobRunner {
       if (reg.confirmed !== true) return reg;
       if (reg.executionId !== registryId) return { confirmed: false, reason: "registry cleanup proof is for a different execution" };
     }
+    // The child acquisition of a root + child layout runs under its own derived id. It is proven absent
+    // regardless of whether this attempt planned a nested install (the plan is not persisted).
+    const nestedId = deriveNestedRegistryExecutionId(req.executionId);
+    if (nestedId === null) return { confirmed: false, reason: "the execution id has an unexpected form; cleanup cannot be proven" };
+    if (this.o.registry !== null) {
+      let nestedReg: CleanupProof;
+      try {
+        nestedReg = await this.o.registry.cleanup({ executionId: nestedId });
+      } catch {
+        return { confirmed: false, reason: "the nested registry acquisition cleanup check raised an error" };
+      }
+      if (nestedReg.confirmed !== true) return nestedReg;
+      if (nestedReg.executionId !== nestedId) return { confirmed: false, reason: "nested registry cleanup proof is for a different execution" };
+    }
 
     // A previous attempt may have run a verified repair (npm-scripts mode with agents) before a restart or
     // a configuration change. The patched copy has its own deterministic execution id, so it is proven
@@ -988,10 +1227,17 @@ export class GithubJobRunner implements JobRunner {
     if (fix.confirmed !== true) return fix;
     if (fix.executionId !== repairId) return { confirmed: false, reason: "repair verification cleanup proof is for a different execution" };
 
+    if (!cleanupExecutionRunDir(this.o.runsRoot, req.executionId)) {
+      return { confirmed: false, reason: "the GitHub execution workspace could not be removed" };
+    }
+    if (!cleanupExecutionRunDir(this.o.runsRoot, nestedId)) {
+      return { confirmed: false, reason: "the nested package's dependency workspace could not be removed" };
+    }
+
     return {
       confirmed: true,
       executionId: req.executionId,
-      evidence: "sandbox, git acquisition, registry acquisition and repair verification containers are absent for this execution",
+      evidence: "sandbox, git acquisition, registry acquisition (root and nested) and repair verification containers and the GitHub workspaces are absent for this execution",
     };
   }
 }

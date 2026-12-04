@@ -26,13 +26,32 @@
 import { sanitize } from "./acquisition-policy.js";
 import { summarizePolicyViolations } from "./dependency-diagnostics.js";
 import { checkOperatorFixture } from "./npm-operator-fixture.js";
+import type { ProjectLayout } from "./project-detect.js";
 
 export const ROOT_FILE_NAMES: readonly string[] = Object.freeze(["package.json", "package-lock.json", "build.mjs", "test.mjs"]);
 export const MAX_ROOT_FILE_BYTES = 64 * 1024;
 const MAX_POLICY_FINDINGS = 5;
 
+/** The child package of a recognized root hook `npm --prefix <dir> install|ci` (project-detect.ts). */
+export interface NestedNpmFiles {
+  directory: string;
+  /** The exact recognized hook text. Absent only for callers that predate it. */
+  command?: string;
+  hasManifest: boolean;
+  hasLockfile: boolean;
+  /** Raw blob texts (at most MAX_ROOT_FILE_BYTES each); null when absent or unusable. Absent: not read. */
+  packageJson?: string | null;
+  packageLock?: string | null;
+  /** Child names present but not usable (not a regular file, or larger than MAX_ROOT_FILE_BYTES). */
+  unusable?: string[];
+}
+
 /** The root files read from the commit. `null` text means absent or unusable (see `unusable`). */
 export interface RootFiles {
+  /** Extra npm package declared by the recognized install hook; its two npm files are read as data. */
+  nestedNpm?: NestedNpmFiles;
+  /** Marker paths from the validated tree listing (project-detect.ts). Absent when not available. */
+  layout?: ProjectLayout;
   packageJson: string | null;
   packageLock: string | null;
   buildMjs: string | null;

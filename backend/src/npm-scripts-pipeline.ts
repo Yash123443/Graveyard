@@ -22,6 +22,12 @@
  * request input. The only repository-authored commands that ever run are `npm run build` and
  * `npm run test`, inside that container (see the driver header).
  *
+ * Root + child layout (`nested` option, npm-nested-policy.ts): two more host-written files are staged
+ * the same way (a fixed install plan and the child's sanitized manifest) and removed afterwards, the
+ * child's host-verified cache is mounted READ-ONLY at /npm-cache-nested (the root cache is not mounted
+ * when the root has nothing to install), and `<snapshot>/<dir>` must be a real directory. Network,
+ * user, capabilities, memory, pids, time and output bounds are the unchanged sandbox defaults.
+ *
  * @module npm-scripts-pipeline
  */
 
@@ -43,7 +49,14 @@ import {
 } from "./controlled-pipeline.js";
 import { DockerFixtureSandbox, containerNameFor, type ProcessExecutor, type SandboxLimits, type SandboxResult } from "./docker-sandbox.js";
 import { NODE_FIXTURE_IMAGE, tailOf } from "./node-fixture-runner.js";
-import { SCRIPTS_DRIVER_NAME, SCRIPTS_INSTALL_MANIFEST_NAME } from "./npm-scripts-driver.js";
+import {
+  SCRIPTS_DRIVER_NAME,
+  SCRIPTS_INSTALL_MANIFEST_NAME,
+  SCRIPTS_NESTED_CACHE_DIR,
+  SCRIPTS_NESTED_MANIFEST_NAME,
+  SCRIPTS_NESTED_PLAN_NAME,
+  encodeNestedInstallPlan,
+} from "./npm-scripts-driver.js";
 import type { CleanupProof } from "./runner.js";
 
 export const SCRIPTS_COMMAND_ID = "npm-scripts-pipeline";
@@ -51,6 +64,22 @@ export const SCRIPTS_ARGV: readonly string[] = Object.freeze(["node", `/fixture/
 const MAX_INSTALL_MANIFEST_BYTES = 8 * 1024;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const SNAPSHOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const NESTED_DIR_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+export interface NestedPipelineOptions {
+  /** One plain directory name directly below the snapshot root (validated again here and in the driver). */
+  directory: string;
+  /** The child's SANITIZED package.json text. */
+  installManifest: string;
+  /** Absolute host-verified offline npm cache of the child. Mounted read-only at /npm-cache-nested. */
+  cacheDir: string;
+  /** Packages the child's `npm ci` must report as added (its lock's own count, at least 1). */
+  expectedPackages: number;
+  /** False when the root lock lists no packages: no root install and no root cache mount. */
+  rootInstall: boolean;
+  /** Same meaning as the top-level option, for the child manifest. */
+  allowDevDependencies?: boolean;
+}
 
 export interface NpmScriptsPipelineOptions {
   executor: ProcessExecutor;
@@ -71,6 +100,14 @@ export interface NpmScriptsPipelineOptions {
    * installs with `--include=dev` when the manifest lists them. The caller passes the plan's value.
    */
   allowDevDependencies?: boolean;
+  /**
+   * Root + child layout (npm-nested-policy.ts). Absent: the single-package behaviour, unchanged. Present:
+   * the child's sanitized manifest and a fixed install plan are staged next to the driver, the child's
+   * host-verified cache is mounted read-only at /npm-cache-nested, and the host checks npm's summary of
+   * the LAST install (the child's) against `nested.expectedPackages`; the driver checks the root's.
+   * With `rootInstall: false` the root cache is not mounted and the top-level `expectedPackages` must be 0.
+   */
+  nested?: NestedPipelineOptions;
   image?: string;
   /** Absolute path of the compiled driver. Default: npm-scripts-driver.js next to this module. */
   driverPath?: string;
@@ -123,6 +160,7 @@ export class NpmScriptsPipeline {
   private readonly driverPath: string;
   private readonly expectedSha: string | null;
   private readonly unavailable: { reason: PipelineReason; detail: string } | null;
+  private readonly nested: NestedPipelineOptions | null;
 
   constructor(opts: NpmScriptsPipelineOptions) {
     this.image = opts.image ?? NODE_FIXTURE_IMAGE;
@@ -131,6 +169,7 @@ export class NpmScriptsPipeline {
     this.expectedPackages = opts.expectedPackages;
     this.driverPath = opts.driverPath ?? defaultDriverPath();
     this.expectedSha = opts.expectedDriverSha256 ?? null;
+    this.nested = opts.nested ?? null;
     const realpath = opts.realpath ?? ((p: string): string => realpathSync(p));
     let sandbox: DockerFixtureSandbox | null = null;
     let snapshotDir: string | null = null;
@@ -144,7 +183,27 @@ export class NpmScriptsPipeline {
       if (typeof this.installManifest !== "string" || Buffer.byteLength(this.installManifest, "utf8") > MAX_INSTALL_MANIFEST_BYTES) {
         throw new Error("the install manifest is missing or too large");
       }
-      if (!Number.isInteger(this.expectedPackages) || this.expectedPackages < 1) throw new Error("expectedPackages must be a positive integer");
+      const n = this.nested;
+      const rootInstall = n === null || n.rootInstall;
+      if (n !== null) {
+        if (typeof n.directory !== "string" || !NESTED_DIR_RE.test(n.directory) || n.directory.toLowerCase() === "node_modules") {
+          throw new Error("invalid nested directory");
+        }
+        if (typeof n.cacheDir !== "string" || !isAbsolute(n.cacheDir)) throw new Error("the nested cacheDir must be an absolute path");
+        if (typeof n.installManifest !== "string" || Buffer.byteLength(n.installManifest, "utf8") > MAX_INSTALL_MANIFEST_BYTES) {
+          throw new Error("the nested install manifest is missing or too large");
+        }
+        if (!Number.isInteger(n.expectedPackages) || n.expectedPackages < 1) throw new Error("nested expectedPackages must be a positive integer");
+        if (typeof n.rootInstall !== "boolean") throw new Error("nested rootInstall must be a boolean");
+        if (n.allowDevDependencies !== true && manifestHasDevDependenciesKey(n.installManifest)) {
+          throw new Error("the nested install manifest has devDependencies but the dev dependency policy option is not enabled");
+        }
+      }
+      if (rootInstall) {
+        if (!Number.isInteger(this.expectedPackages) || this.expectedPackages < 1) throw new Error("expectedPackages must be a positive integer");
+      } else if (this.expectedPackages !== 0) {
+        throw new Error("expectedPackages must be 0 when the root has nothing to install");
+      }
       if (opts.allowDevDependencies !== true && manifestHasDevDependenciesKey(this.installManifest)) {
         throw new Error("the install manifest has devDependencies but the dev dependency policy option is not enabled");
       }
@@ -152,22 +211,30 @@ export class NpmScriptsPipeline {
       snapshotDir = realpath(resolve(root, this.snapshot));
       const rel = relative(root, snapshotDir);
       if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error("the snapshot escapes the run directory");
-      let cache: string | null = null;
-      try {
-        cache = realpath(resolve(opts.cacheDir));
-        if (!lstatSync(cache).isDirectory()) cache = null;
-      } catch {
-        cache = null;
-      }
-      if (cache === null) {
+      const realDir = (p: string): string | null => {
+        try {
+          const c = realpath(resolve(p));
+          return lstatSync(c).isDirectory() ? c : null;
+        } catch {
+          return null;
+        }
+      };
+      // The root cache is mounted only when the root has something to install.
+      const cache = rootInstall ? realDir(opts.cacheDir) : null;
+      const nestedCache = n === null ? null : realDir(n.cacheDir);
+      if ((rootInstall && cache === null) || (n !== null && nestedCache === null)) {
         unavailable = { reason: "cache-unavailable", detail: "the offline npm cache directory does not exist; nothing was run" };
       } else {
+        const binds = [
+          ...(cache === null ? [] : [{ source: cache, target: PIPELINE_CACHE_MOUNT }]),
+          ...(nestedCache === null ? [] : [{ source: nestedCache, target: SCRIPTS_NESTED_CACHE_DIR }]),
+        ];
         sandbox = new DockerFixtureSandbox({
           executor: opts.executor,
           allowedImages: [this.image],
           commands: { [SCRIPTS_COMMAND_ID]: SCRIPTS_ARGV },
           fixturesRoot: root,
-          readonlyBinds: [{ source: cache, target: PIPELINE_CACHE_MOUNT }],
+          readonlyBinds: binds,
           extraTmpfs: [{ target: PIPELINE_WORK_MOUNT, sizeMb: PIPELINE_WORK_TMPFS_MB }],
           limits: { ...DEFAULT_PIPELINE_LIMITS, ...(opts.limits ?? {}) },
           realpath,
@@ -186,7 +253,8 @@ export class NpmScriptsPipeline {
   /** Never throws. Reports container cleanup evidence whenever a container could exist. */
   async run(req: PipelineRequest): Promise<ControlledPipelineResult> {
     const executionId = typeof req?.executionId === "string" ? req.executionId : null;
-    const expectedPackages = this.expectedPackages;
+    const expectedPackages = this.nested === null ? this.expectedPackages : this.nested.expectedPackages;
+    const checkedPackages = expectedPackages;
     const notRun = (reason: PipelineReason, detail: string, extra: Partial<ControlledPipelineResult> = {}): ControlledPipelineResult => ({
       status: "not-run", reason, detail, failedStage: null, stages: null, exitCode: null, durationMs: null,
       truncated: false, stderrTail: "", packagesAdded: null, expectedPackages, violations: [],
@@ -213,7 +281,20 @@ export class NpmScriptsPipeline {
     }
     const driverPath = join(this.snapshotDir, SCRIPTS_DRIVER_NAME);
     const manifestPath = join(this.snapshotDir, SCRIPTS_INSTALL_MANIFEST_NAME);
-    if (!absent(driverPath) || !absent(manifestPath)) return notRun("staging-failed", "the snapshot already contains a reserved name; nothing was run");
+    const nestedPlanPath = join(this.snapshotDir, SCRIPTS_NESTED_PLAN_NAME);
+    const nestedManifestPath = join(this.snapshotDir, SCRIPTS_NESTED_MANIFEST_NAME);
+    if (!absent(driverPath) || !absent(manifestPath) || !absent(nestedPlanPath) || !absent(nestedManifestPath)) {
+      return notRun("staging-failed", "the snapshot already contains a reserved name; nothing was run");
+    }
+    const nested = this.nested;
+    if (nested !== null) {
+      try {
+        const st = lstatSync(join(this.snapshotDir, nested.directory));
+        if (st.isSymbolicLink() || !st.isDirectory()) throw new Error("not a directory");
+      } catch {
+        return notRun("unreadable-input", "the nested package directory is not a real directory in the snapshot; nothing was run");
+      }
+    }
 
     // The trusted compiled driver.
     const driver = readCappedFile(this.driverPath, MAX_DRIVER_BYTES);
@@ -242,6 +323,18 @@ export class NpmScriptsPipeline {
       written.push(driverPath);
       writeFileSync(manifestPath, this.installManifest, { flag: "wx", mode: 0o644 });
       written.push(manifestPath);
+      if (nested !== null) {
+        const plan = encodeNestedInstallPlan({
+          directory: nested.directory,
+          rootInstall: nested.rootInstall,
+          rootExpectedPackages: this.expectedPackages,
+          nestedExpectedPackages: nested.expectedPackages,
+        });
+        writeFileSync(nestedPlanPath, plan, { flag: "wx", mode: 0o644 });
+        written.push(nestedPlanPath);
+        writeFileSync(nestedManifestPath, nested.installManifest, { flag: "wx", mode: 0o644 });
+        written.push(nestedManifestPath);
+      }
     } catch {
       const removal = removeStaged();
       return notRun("staging-failed", "could not write the staged files; nothing was run", { driverSha256, stagingRemoved: removal.removed });
@@ -270,7 +363,8 @@ export class NpmScriptsPipeline {
     }
 
     // testPresent is always true: this mode requires a test script, so a skipped test stage is a protocol error.
-    let v = classifyPipeline(res, expectedPackages, true);
+    // Root + child: the install stage reports the child's (last) npm summary; the driver checked the root's.
+    let v = classifyPipeline(res, checkedPackages, true);
     if (v.status !== "not-run" && cleanup?.confirmed !== true) {
       const why = cleanup === null ? "no cleanup proof" : cleanup.confirmed ? "" : cleanup.reason;
       v = { ...v, status: "not-run", reason: "cleanup-unconfirmed", detail: `container cleanup was not confirmed (${why}); no verdict can be reported` };

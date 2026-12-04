@@ -1,6 +1,6 @@
 # Backend implementation tasks
 
-Planning source: a Kiro-generated draft, condensed, reviewed and revised during development; see requirements.md and design.md. Project owner: Yash. Foundation package is implemented; job processing remains pending.
+Planning source: a Kiro-generated draft, condensed, reviewed and revised during development. See [requirements](requirements.md) and [design](design.md). Project owner: Yash. These dated notes record foundation milestones. The [current release](../../../README.md) includes the hosted worker and verified demo flow.
 
 - [ ] 1. Inspect Node/pnpm/Docker availability and choose compatible pinned backend dependencies.
 - [x] 2. Use Kiro to implement backend package, configuration and GET /health. Verify compilation and health response.

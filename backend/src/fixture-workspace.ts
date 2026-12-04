@@ -7,7 +7,7 @@
  *    may be absolute, empty, dot-prefixed or contain "..", and files are created exclusively
  *    (flag "wx") so an existing file or symlink is never overwritten or followed.
  *  - Removal never uses a recursive delete. It first proves the target is a real directory (not a
- *    symlink) named `run-<12 hex>` located DIRECTLY under the owned parent, then walks it with
+ *    symlink) with a generated name located DIRECTLY under the owned parent, then walks it with
  *    lstat, unlinking files and symlinks themselves (never their targets) and removing empty
  *    directories bottom-up, with depth and entry-count bounds. Anything unexpected is reported
  *    and left in place.
@@ -17,12 +17,12 @@
  * @module fixture-workspace
  */
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 export const OWNED_TMP_DIRNAME = ".tmp-fixtures";
-const RUN_DIR_RE = /^run-[0-9a-f]{12}$/;
+export const RUN_DIR_RE = /^run-(?:[0-9a-f]{12}|job-[0-9a-f]{64})$/;
 const SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const FORBIDDEN_PATH_CHARS = /[,"'\0\r\n]/;
 const MAX_FILES = 32;
@@ -51,15 +51,38 @@ export function ensureOwnedParent(backendRoot: string): string {
   return parent;
 }
 
-/** Creates a fresh `run-<12 hex>` directory directly under `parent`. Fails if it already exists. */
-export function createRunDir(parent: string): string {
+function executionRunName(executionId: string): string {
+  return `run-job-${createHash("sha256").update(executionId).digest("hex")}`;
+}
+
+/** Creates a fresh directory directly under the owned parent. Fails if it already exists. */
+export function createRunDir(parent: string, executionId?: string): string {
   if (!isAbsolute(parent)) throw new Error("parent must be absolute");
   const p = resolve(parent);
   requireRealDir(p, "parent");
-  const dir = join(p, `run-${randomBytes(6).toString("hex")}`);
-  mkdirSync(dir); // non-recursive: fails on collision
+  const name = executionId === undefined ? `run-${randomBytes(6).toString("hex")}` : executionRunName(executionId);
+  const dir = join(p, name);
   if (FORBIDDEN_PATH_CHARS.test(dir)) throw new Error("run directory path contains forbidden characters");
+  mkdirSync(dir); // non-recursive: fails on collision
   return dir;
+}
+
+/** Proves the workspace for one execution is absent, or removes it through the bounded walker. */
+export function cleanupExecutionRunDir(parent: string, executionId: string): boolean {
+  if (!isAbsolute(parent)) return false;
+  const root = resolve(parent);
+  const dir = join(root, executionRunName(executionId));
+  try {
+    requireRealDir(root, "parent");
+  } catch {
+    return false;
+  }
+  try {
+    lstatSync(dir);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+  return removeRunDir(root, dir).removed;
 }
 
 function assertRunDir(parent: string, dir: string): void {

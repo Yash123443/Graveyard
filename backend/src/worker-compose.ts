@@ -53,6 +53,7 @@ import { OperatorEgressGuard } from "./egress-guard.js";
 import { NpmRegistryAcquisition } from "./npm-registry-acquisition.js";
 import { GithubJobRunner, type GithubRunnerOptions, type NpmScriptsOptions } from "./github-runner.js";
 import { readRootFiles } from "./github-source.js";
+import { MODERN_HARD_LIMITS, NODE_ALPINE_X64 } from "./npm-modern-lock.js";
 import { readStaticSite } from "./static-site-audit.js";
 import { NpmScriptsPipeline } from "./npm-scripts-pipeline.js";
 import { exportSnapshot, spawnBytesExecutor } from "./npm-scripts-snapshot.js";
@@ -260,6 +261,9 @@ export function composeWorker(config: WorkerConfig, deps: ComposeDeps = {}): Com
           ? undefined
           : (seams.npmScripts ?? {
               ...(github.npmDevDependencies === true ? { allowDevDependencies: true } : {}),
+              ...(github.runEligiblePublic === true ? {
+                modernProfile: { target: NODE_ALPINE_X64, includeDev: github.npmDevDependencies === true },
+              } : {}),
               exportSnapshot: (info, runDir, expect) => exportSnapshot(spawnBytesExecutor, info, runDir, expect),
               makePipeline: (a) =>
                 new NpmScriptsPipeline({
@@ -271,6 +275,8 @@ export function composeWorker(config: WorkerConfig, deps: ComposeDeps = {}): Com
                   expectedPackages: a.expectedPackages,
                   driverPath: scriptsDriverPath,
                   ...(a.allowDevDependencies === true ? { allowDevDependencies: true } : {}),
+                  // Root + child layout only (npm-nested-policy.ts); absent for every single-package plan.
+                  ...(a.nested === undefined ? {} : { nested: a.nested }),
                 }),
             });
       // Bound once so the method keeps its receiver. Present only when the operator opted in and agents exist.
@@ -284,7 +290,8 @@ export function composeWorker(config: WorkerConfig, deps: ComposeDeps = {}): Com
         runsRoot: github.runsRoot,
         gitImage: github.gitImage,
         makeGit,
-        readRootFiles: seams.readRootFiles ?? ((info) => readRootFiles(executor, info)),
+        readRootFiles: seams.readRootFiles ?? ((info) => readRootFiles(executor, info,
+          scriptsOptions?.modernProfile === undefined ? undefined : { lockfileBytes: MODERN_HARD_LIMITS.maxLockBytes })),
         // Read-only static site audit (static-site-audit.ts), used only for a pin with no package.json.
         readStaticSite: seams.readStaticSite ?? ((info) => readStaticSite(executor, info)),
         registry,

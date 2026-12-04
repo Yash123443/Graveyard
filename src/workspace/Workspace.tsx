@@ -84,8 +84,7 @@ function IntakeForm({ isSubmitting, errorMessage, onSubmit, initialUrl }: {
   const trimmed = url.trim()
   const valid = looksLikeRepoUrl(trimmed)
   const matchesExample = !!exampleUrl && trimmed.replace(/\.git$/, '').toLowerCase() === exampleUrl.toLowerCase()
-  const outsideDemo = exampleOnly && !!exampleUrl && valid && !matchesExample
-  const showUrlError = attempted && (!valid || outsideDemo)
+  const showUrlError = attempted && !valid
 
   function useExample() {
     if (!exampleUrl) return
@@ -97,7 +96,7 @@ function IntakeForm({ isSubmitting, errorMessage, onSubmit, initialUrl }: {
     event.preventDefault()
     if (isSubmitting) return
     setAttempted(true)
-    if (!valid || outsideDemo) return urlRef.current?.focus()
+    if (!valid) return urlRef.current?.focus()
     if (!consent) return consentRef.current?.focus()
     void onSubmit(matchesExample ? exampleUrl : trimmed)
   }
@@ -111,11 +110,13 @@ function IntakeForm({ isSubmitting, errorMessage, onSubmit, initialUrl }: {
       <div className="ws-field-frame">
         <input ref={urlRef} id={urlId} className="ws-input" type="url" inputMode="url" placeholder="https://github.com/owner/repository"
           autoComplete="off" spellCheck={false} readOnly={isSubmitting} required value={url} onChange={event => setUrl(event.target.value)}
-          aria-invalid={showUrlError} aria-describedby={[exampleOnly && 'ws-scope', showUrlError && 'ws-url-error'].filter(Boolean).join(' ') || undefined} />
+          aria-invalid={showUrlError} aria-describedby={showUrlError ? 'ws-scope ws-url-error' : 'ws-scope'} />
         <HauntedTrim kind="input" />
       </div>
-      {exampleOnly && <p id="ws-scope" className="ws-hint">This demo accepts the example repository.</p>}
-      {showUrlError && <p id="ws-url-error" className="ws-error" role="alert">{outsideDemo ? 'Choose “Use demo repository” to load the supported URL.' : 'Enter a public repository URL in the format shown above.'}</p>}
+      <p id="ws-scope" className="ws-hint">{exampleOnly
+        ? 'This demo accepts the example repository.'
+        : 'Submit a public GitHub repository. The report explains which checks ran and why any were skipped.'}</p>
+      {showUrlError && <p id="ws-url-error" className="ws-error" role="alert">Enter a public repository URL in the format shown above.</p>}
       <div className="ws-authorization">
         <div className="ws-check">
           <input ref={consentRef} id={consentId} type="checkbox" required checked={consent} disabled={isSubmitting}

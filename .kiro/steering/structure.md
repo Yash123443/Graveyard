@@ -5,13 +5,14 @@
 |---|---|
 | `/` | Frontend: React 19 / Three.js / Vite / TypeScript |
 | `src/` | Frontend source. `AppRouter.tsx`, `IntroRoute.tsx`, `workspace/` (repair UI), plus scenes, objects, audio, animations, etc. for the 3D intro |
-| `public/` | Models and sounds |
-| `scripts/` | Frontend verification and asset scripts (`verify-workspace.mjs`, `verify-scene.mjs`) |
+| `public/` | Bundled artwork, models, sounds, fonts, and font license notices |
+| `scripts/` | Local demo launcher, verification scripts, and asset tools |
 | `backend/` | Independent Node/TypeScript package. Source in `backend/src`, tests in `backend/src/test`, notes in `backend/DEVELOPMENT.md` |
 | `.kiro/` | `PROJECT.md`, `KIRO_USAGE.md`, `specs/backend-foundation/` (requirements, design, tasks), `steering/` |
+| `docs/` | Costume Contest submission notes and asset credits |
 
 ## Branch rules
-- `backend` is the active development branch, branched from the UI.
+- The hosted frontend deploys from `main`. Follow the branch and release scope requested for each change.
 - The 3D environment (gate, camera, stories, audio, characters) must be preserved. Do not modify frontend assets for backend work.
 - Backend tasks write only under `backend/` and `.kiro/` unless the request says otherwise.
 

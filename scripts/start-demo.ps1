@@ -39,6 +39,10 @@
 
 .PARAMETER RunEligiblePublic
   Accepts public GitHub URLs. Runs the existing offline npm pipeline for compatible projects.
+
+.PARAMETER KiroInspect
+  Enables public intake and requests a live Kiro review for source-only inspections. Kiro receives
+  bounded inspection facts and declared commands. The review is advisory.
 #>
 [CmdletBinding()]
 param(
@@ -55,7 +59,8 @@ param(
 
   [switch]$Tracewise,
 
-  [switch]$RunEligiblePublic
+  [switch]$RunEligiblePublic,
+  [switch]$KiroInspect
 )
 
 $ErrorActionPreference = 'Stop'
@@ -197,10 +202,11 @@ function Test-DemoPreflight {
 
 $problems = Test-DemoPreflight
 $tracewiseImage = $null
-if ($Tracewise -and $problems.Count -eq 0) {
+$useTracewiseSeed = $Tracewise -or ($RunEligiblePublic -and $TargetUrl -ine 'https://github.com/Yash123443/TRACEWISE')
+if ($useTracewiseSeed -and $problems.Count -eq 0) {
   $tracewiseSeed = Invoke-Native 'docker' @('image', 'inspect', '--format', '{{.Id}}', 'graveyard-tracewise-seed:76a170d')
   if ($tracewiseSeed.Code -ne 0 -or $tracewiseSeed.Out -cnotmatch '^sha256:[0-9a-f]{64}$') {
-    $problems.Add('TRACEWISE seed image missing. Run .\scripts\prepare-tracewise-image.ps1 first.')
+    if ($Tracewise) { $problems.Add('TRACEWISE seed image missing. Run .\scripts\prepare-tracewise-image.ps1 first.') }
   } else {
     $tracewiseImage = $tracewiseSeed.Out
   }
@@ -218,7 +224,7 @@ if ($Check) {
 
 $vars = 'GRAVEYARD_MANUAL_GITHUB_E2E', 'GRAVEYARD_GITHUB_E2E_NPM_REPAIR', 'GRAVEYARD_GITHUB_E2E_SUPPORTED_URL',
         'GRAVEYARD_GITHUB_E2E_SUPPORTED_COMMIT', 'GRAVEYARD_GITHUB_E2E_STATIC', 'GRAVEYARD_BROWSER_DEMO', 'GRAVEYARD_DEMO_PORT',
-        'GRAVEYARD_DEMO_INSPECT_PUBLIC', 'GRAVEYARD_DEMO_TRACEWISE_IMAGE',
+        'GRAVEYARD_DEMO_INSPECT_PUBLIC', 'GRAVEYARD_DEMO_TRACEWISE_IMAGE', 'GRAVEYARD_DEMO_KIRO_INSPECT',
         'GRAVEYARD_DEMO_RUN_ELIGIBLE_PUBLIC', 'GRAVEYARD_GITHUB_NPM_DEV_DEPENDENCIES'
 $saved = @{}
 foreach ($v in $vars) { $saved[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
@@ -238,7 +244,7 @@ try {
   $env:GRAVEYARD_GITHUB_E2E_SUPPORTED_COMMIT = $TargetCommit
   $env:GRAVEYARD_BROWSER_DEMO                = '1'
   $env:GRAVEYARD_DEMO_PORT                   = [string]$Port
-  if ($Tracewise) {
+  if ($null -ne $tracewiseImage) {
     $env:GRAVEYARD_DEMO_TRACEWISE_IMAGE = $tracewiseImage
   } else {
     Remove-Item Env:GRAVEYARD_DEMO_TRACEWISE_IMAGE -ErrorAction SilentlyContinue
@@ -250,7 +256,10 @@ try {
   } else {
     Remove-Item Env:GRAVEYARD_DEMO_RUN_ELIGIBLE_PUBLIC -ErrorAction SilentlyContinue
   }
-  if ($RunEligiblePublic -or $InspectPublic) {
+  if ($KiroInspect) {
+    $env:GRAVEYARD_DEMO_KIRO_INSPECT = '1'
+  }
+  if ($RunEligiblePublic -or $InspectPublic -or $KiroInspect) {
     $env:GRAVEYARD_DEMO_INSPECT_PUBLIC = '1'
     if ($RunEligiblePublic) {
       Write-Host 'Compatible public npm repositories will build and test offline at their resolved commit. Other public repositories receive an inspection report.'

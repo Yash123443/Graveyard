@@ -42,12 +42,12 @@
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ACQ_UID_GID, GIT_SHA_RE, WORK_DIR, sanitize, type Validated } from "./acquisition-policy.js";
 import { extractArchiveIntoFixture } from "./archive-handoff.js";
 import type { HandoffInfo } from "./git-acquisition.js";
-import { SCRIPTS_DRIVER_NAME, SCRIPTS_INSTALL_MANIFEST_NAME } from "./npm-scripts-driver.js";
+import { SCRIPTS_DRIVER_NAME, SCRIPTS_INSTALL_MANIFEST_NAME, SCRIPTS_RESERVED_NAMES } from "./npm-scripts-driver.js";
 import { extractTar, type ExtractSink } from "./tar-extract.js";
 
 export const SNAPSHOT_LIMITS = Object.freeze({
@@ -62,7 +62,9 @@ export const SNAPSHOT_LIMITS = Object.freeze({
 /** Names the host writes into the snapshot directory; a repository containing them is refused. */
 export const SNAPSHOT_DRIVER_NAME = SCRIPTS_DRIVER_NAME;
 export const SNAPSHOT_INSTALL_MANIFEST_NAME = SCRIPTS_INSTALL_MANIFEST_NAME;
-const RESERVED_ROOT_NAMES: readonly string[] = [SNAPSHOT_DRIVER_NAME, SNAPSHOT_INSTALL_MANIFEST_NAME, ".npmrc", "npm-shrinkwrap.json"];
+const RESERVED_ROOT_NAMES: readonly string[] = [...SCRIPTS_RESERVED_NAMES.map((n) => n.toLowerCase()), ".npmrc", "npm-shrinkwrap.json"];
+/** Names refused inside the child directory of a root + child layout (they would change how npm installs it). */
+const RESERVED_NESTED_NAMES: readonly string[] = [".npmrc", "npm-shrinkwrap.json"];
 
 const EXPORT_TIMEOUT_MS = 60_000;
 const MIN_REMAINING_MS = 5_000;
@@ -243,6 +245,16 @@ export type SnapshotOutcome =
   /** The repository is outside this mode's bounds or shape. Not an infrastructure failure. */
   | { kind: "refused"; reason: string };
 
+/** What the exported snapshot must contain byte for byte (the blobs that were policy-checked). */
+export interface SnapshotExpectation {
+  packageJson: string;
+  packageLock: string;
+  /** Root + child layout only: the child directory and its two planned file texts. */
+  nested?: { directory: string; packageJson: string; packageLock: string };
+}
+
+const NESTED_DIR_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
 /**
  * Exports the checked-out commit and extracts it into a NEW directory of `runDir`. THROWS on a
  * transport problem (docker failed, timed out, was aborted, output over the cap), so the acquisition
@@ -252,7 +264,7 @@ export async function exportSnapshot(
   exec: BytesExecutor,
   info: HandoffInfo,
   runDir: string,
-  expect: { packageJson: string; packageLock: string },
+  expect: SnapshotExpectation,
   newSuffix: () => string = () => randomBytes(6).toString("hex"),
 ): Promise<SnapshotOutcome> {
   if (!GIT_SHA_RE.test(info.commit)) throw new Error("the commit is not a full lowercase SHA");
@@ -300,6 +312,31 @@ export async function exportSnapshot(
     }
   } catch {
     return { kind: "refused", reason: "the extracted package files could not be read back" };
+  }
+  const nested = expect.nested;
+  if (nested !== undefined) {
+    // Root + child layout: the child's two files must be the blobs that were planned, and nothing in
+    // the child directory may change how npm installs it.
+    if (!NESTED_DIR_RE.test(nested.directory) || nested.directory.toLowerCase() === "node_modules") {
+      return { kind: "refused", reason: "the nested package directory name is not a plain directory name" };
+    }
+    try {
+      const dir = join(h.dir, nested.directory);
+      const st = lstatSync(dir);
+      if (st.isSymbolicLink() || !st.isDirectory()) return { kind: "refused", reason: "the nested package directory is not a real directory" };
+      for (const name of readdirSync(dir)) {
+        if (RESERVED_NESTED_NAMES.includes(name.toLowerCase())) {
+          return { kind: "refused", reason: "the nested package directory contains .npmrc or npm-shrinkwrap.json" };
+        }
+      }
+      const pj = readFileSync(join(dir, "package.json"));
+      const lk = readFileSync(join(dir, "package-lock.json"));
+      if (!pj.equals(Buffer.from(nested.packageJson, "utf8")) || !lk.equals(Buffer.from(nested.packageLock, "utf8"))) {
+        return { kind: "refused", reason: "the archived nested package.json or package-lock.json differs from the blob that was analysed" };
+      }
+    } catch {
+      return { kind: "refused", reason: "the extracted nested package files could not be read back" };
+    }
   }
   return {
     kind: "extracted",

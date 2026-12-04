@@ -37,12 +37,18 @@
  * original manifest, with its scripts, is restored inside the container only for the two named
  * script runs. The original text is never edited; the sanitized text is derived from it as above.
  *
+ * A root whose `scripts.postinstall` is exactly `npm --prefix <dir> install|ci` is planned by
+ * npm-nested-policy.ts (planScriptsProject), which reuses precheckScriptsManifest, checkMetadata and
+ * the two gates of this module for the root and for `<dir>` separately. planNpmScripts itself still
+ * refuses such a root through gate 1, unchanged.
+ *
  * @module npm-scripts-policy
  */
 
 import { createHash } from "node:crypto";
 import { sanitize } from "./acquisition-policy.js";
 import { summarizePolicyViolations } from "./dependency-diagnostics.js";
+import type { RootFiles } from "./github-analysis.js";
 import { checkNpmFixture, type NpmDependencyPolicy } from "./npm-lock-policy.js";
 import { checkOperatorFixture } from "./npm-operator-fixture.js";
 
@@ -68,11 +74,41 @@ export type ScriptsFindingCode =
   | "dependency-policy-rejected"
   | "package-metadata-rejected"
   | "dependency-acquisition-not-configured"
-  | "source-snapshot-refused";
+  | "source-snapshot-refused"
+  | "package-manager-not-supported"
+  | "workspaces-not-supported"
+  | "install-hook-not-supported"
+  | "nested-install-unsupported"
+  | "nested-policy-rejected"
+  /** Opt-in npm-modern-v1 assessment of a refused plan (npm-modern-lock.ts). Advisory: never an acceptance. */
+  | "modern-profile-assessed";
 
 export interface ScriptsFinding {
   code: ScriptsFindingCode;
   detail: string;
+}
+
+/**
+ * The child package of a root + child plan (npm-nested-policy.ts). Validated independently with the same
+ * two gates as the root; the root's recognized `npm --prefix <dir> install|ci` hook is never executed
+ * and is replaced by `npm ci --offline --ignore-scripts` in this directory.
+ */
+export interface NestedChildPlan {
+  /** One plain directory name directly below the repository root. */
+  directory: string;
+  /** The exact recognized root hook text (for the result record only; never executed). */
+  hookCommand: string;
+  /** The child's package.json reduced like the root's (no scripts). Used for acquisition and install. */
+  sanitizedPackageJson: string;
+  /** The child's original package.json and lockfile texts, to bind the snapshot to what was checked. */
+  originalPackageJson: string;
+  packageLock: string;
+  expectedPackages: number;
+  originalPackageJsonSha256: string;
+  sanitizedPackageJsonSha256: string;
+  packageLockSha256: string;
+  lockRootEngines: boolean;
+  allowDevDependencies?: true;
 }
 
 export interface ScriptsPlanOk {
@@ -97,6 +133,13 @@ export interface ScriptsPlanOk {
    * Absent: the legacy production-only profile.
    */
   allowDevDependencies?: true;
+  /** Present only for a root + one child plan (npm-nested-policy.ts). */
+  nested?: NestedChildPlan;
+  /**
+   * Nested plans only. False when the root lock lists no packages: the root then has nothing to install,
+   * no root acquisition runs, and `expectedPackages` is 0. Absent or true: the root is installed.
+   */
+  rootInstall?: boolean;
 }
 
 export type ScriptsPlan = ScriptsPlanOk | { ok: false; findings: ScriptsFinding[] };
@@ -106,7 +149,7 @@ const has = (o: Record<string, unknown>, k: string): boolean => Object.prototype
 const sha256 = (s: string): string => createHash("sha256").update(s, "utf8").digest("hex");
 
 /** Own key/value equality of two plain objects of strings, irrespective of key order. */
-function sameEngines(a: unknown, b: unknown): boolean {
+export function sameEngines(a: unknown, b: unknown): boolean {
   if (!isObj(a) || !isObj(b)) return false;
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => has(b, k) && a[k] === b[k]);
@@ -160,7 +203,7 @@ const strOrObj = (v: unknown, keys: readonly string[]): boolean =>
   text(v) || (isObj(v) && Object.keys(v).length > 0 && Object.entries(v).every(([k, x]) => keys.includes(k) && text(x)));
 
 /** Validates ordinary package.json metadata. Returns the reasons it is refused (bounded, fixed texts). */
-function checkMetadata(doc: Record<string, unknown>): string[] {
+export function checkMetadata(doc: Record<string, unknown>): string[] {
   const bad: string[] = [];
   if (has(doc, "private") && typeof doc["private"] !== "boolean") bad.push("private must be a boolean when present");
   if (has(doc, "type") && doc["type"] !== "module" && doc["type"] !== "commonjs") bad.push('type must be "module" or "commonjs"');
@@ -214,13 +257,67 @@ function checkScript(name: "build" | "test", value: unknown, out: ScriptsFinding
   return value;
 }
 
+export type ScriptsPrecheck =
+  | { ok: true; buildScript: string; testScript: string; lockRootEngines: boolean }
+  | { ok: false; findings: ScriptsFinding[] };
+
+/**
+ * The checks of planNpmScripts that come before the dependency gates, on a parsed manifest object:
+ * `scripts.build` / `scripts.test`, no pre/post hooks of them, ordinary metadata, and a lock root
+ * `engines` equal to the manifest's. Shared with npm-nested-policy.ts. Never throws.
+ */
+export function precheckScriptsManifest(doc: Record<string, unknown>, packageLockText: string): ScriptsPrecheck {
+  const findings: ScriptsFinding[] = [];
+  const scripts = doc["scripts"];
+  if (!isObj(scripts)) {
+    return { ok: false, findings: [{ code: "no-build-script", detail: "package.json has no scripts object; this mode runs `npm run build` and `npm run test`." }] };
+  }
+  const buildScript = checkScript("build", scripts["build"], findings);
+  const testScript = checkScript("test", scripts["test"], findings);
+  for (const hook of HOOK_SCRIPTS) {
+    if (has(scripts, hook)) {
+      findings.push({
+        code: "lifecycle-hook-script",
+        detail: `scripts.${hook} exists. This mode runs the named scripts with --ignore-scripts, which skips pre/post hooks, so the project would not run as its author intended.`,
+      });
+    }
+  }
+  if (findings.length > 0) return { ok: false, findings };
+
+  const metaBad = checkMetadata(doc);
+  if (metaBad.length > 0) {
+    return { ok: false, findings: metaBad.slice(0, MAX_POLICY_FINDINGS).map((d) => ({ code: "package-metadata-rejected" as const, detail: d })) };
+  }
+  const engines = lockRootEnginesOf(doc, packageLockText);
+  if (engines === "mismatch") {
+    return { ok: false, findings: [{ code: "package-metadata-rejected", detail: "The lock root engines differ from package.json engines." }] };
+  }
+  return { ok: true, buildScript: buildScript as string, testScript: testScript as string, lockRootEngines: engines === "equal" };
+}
+
+/**
+ * A lock root `engines` (npm writes it when package.json has engines) must equal the manifest's.
+ * "absent" when the lock root has none (or the lock is unparsable: gate 1 reports that).
+ */
+export function lockRootEnginesOf(doc: Record<string, unknown>, packageLockText: string): "absent" | "equal" | "mismatch" {
+  let lockDoc: unknown;
+  try {
+    lockDoc = JSON.parse(packageLockText);
+  } catch {
+    return "absent";
+  }
+  const lockRoot = isObj(lockDoc) && isObj(lockDoc["packages"]) ? (lockDoc["packages"] as Record<string, unknown>)[""] : undefined;
+  if (!isObj(lockRoot) || !has(lockRoot, "engines")) return "absent";
+  return sameEngines(lockRoot["engines"], doc["engines"]) ? "equal" : "mismatch";
+}
+
 /**
  * Decides whether the two root files are in the npm-scripts profile. `dependencyAcquisition` says
  * whether the worker can fetch dependencies at all. Never throws; every refusal is a finding with a
  * fixed text or a bounded printable-ASCII policy message.
  */
 export function planNpmScripts(
-  files: { packageJson: string | null; packageLock: string | null },
+  files: Pick<RootFiles, "packageJson" | "packageLock" | "nestedNpm">,
   opts: { dependencyAcquisition: boolean } & NpmDependencyPolicy,
 ): ScriptsPlan {
   const dev = opts.allowDevDependencies === true;
@@ -244,41 +341,27 @@ export function planNpmScripts(
   if (!isObj(scripts)) {
     return { ok: false, findings: [{ code: "no-build-script", detail: "package.json has no scripts object; this mode runs `npm run build` and `npm run test`." }] };
   }
-  const buildScript = checkScript("build", scripts["build"], findings);
-  const testScript = checkScript("test", scripts["test"], findings);
-  for (const hook of HOOK_SCRIPTS) {
-    if (has(scripts, hook)) {
-      findings.push({
-        code: "lifecycle-hook-script",
-        detail: `scripts.${hook} exists. This mode runs the named scripts with --ignore-scripts, which skips pre/post hooks, so the project would not run as its author intended.`,
-      });
-    }
-  }
-  if (findings.length > 0) return { ok: false, findings };
-
-  const metaBad = checkMetadata(doc);
-  if (metaBad.length > 0) {
-    return { ok: false, findings: metaBad.slice(0, MAX_POLICY_FINDINGS).map((d) => ({ code: "package-metadata-rejected" as const, detail: d })) };
-  }
-
-  // A lock root `engines` (npm writes it when package.json has engines) must equal the original's.
-  let lockDoc: unknown;
-  try {
-    lockDoc = JSON.parse(files.packageLock);
-  } catch {
-    lockDoc = null; // gate 1 reports the unparsable lock
-  }
-  const lockRoot = isObj(lockDoc) && isObj(lockDoc["packages"]) ? (lockDoc["packages"] as Record<string, unknown>)[""] : undefined;
-  if (isObj(lockRoot) && has(lockRoot, "engines") && !sameEngines(lockRoot["engines"], doc["engines"])) {
-    return { ok: false, findings: [{ code: "package-metadata-rejected", detail: "The lock root engines differ from package.json engines." }] };
-  }
-  const lockRootEngines = isObj(lockRoot) && has(lockRoot, "engines");
+  const pre = precheckScriptsManifest(doc, files.packageLock);
+  if (!pre.ok) return { ok: false, findings: pre.findings };
+  const { buildScript, testScript, lockRootEngines } = pre;
   // Gate 1: the unchanged static policy on the ORIGINAL manifest (install-time scripts, specs, size).
   const original = checkNpmFixture(files.packageJson, files.packageLock, policy);
   if (!original.ok) {
+    const nested = files.nestedNpm;
+    if (nested !== undefined) {
+      const missing = [
+        ...(!nested.hasManifest ? ["package.json"] : []),
+        ...(!nested.hasLockfile ? ["package-lock.json"] : []),
+      ];
+      const detail = missing.length > 0
+        ? `The root install hook points to ${nested.directory}, which is missing a regular ${missing.join(" or ")}.`
+        : `The root install hook requests a separate install in ${nested.directory}. A root plus child install is planned only through the nested npm policy (npm-nested-policy.ts), not by this single-package check.`;
+      findings.push({ code: "dependency-policy-rejected", detail });
+    }
     return {
       ok: false,
-      findings: summarizePolicyViolations(original.violations, MAX_POLICY_FINDINGS).map((v) => ({ code: "dependency-policy-rejected" as const, detail: sanitize(v, 200) })),
+      findings: findings.concat(summarizePolicyViolations(original.violations, MAX_POLICY_FINDINGS - findings.length)
+        .map((v) => ({ code: "dependency-policy-rejected" as const, detail: sanitize(v, 200) }))),
     };
   }
 

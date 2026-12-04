@@ -2,7 +2,7 @@
 
 **Every dead repo has a cause of death.**
 
-GRAVEYARD is a 3D cemetery that leads into a live GitHub repair workspace. Walk through the gates, discover the stories buried in the grounds, then open an investigation and see whether a broken build can be brought back.
+GRAVEYARD turns a GitHub repair into a haunted investigation. Walk through an interactive 3D cemetery, discover its buried stories, then open a case in Repository Autopsy. The keepers follow the live investigation and reveal the diagnosis, proposed patch, and verification. The autopsy report lets you compare the original failure with the checks after the patch. [Kiroween 2026 Costume Contest](https://kiroween.devpost.com/rules)
 
 ## Try the live demo
 
@@ -14,7 +14,11 @@ GRAVEYARD is a 3D cemetery that leads into a live GitHub repair workspace. Walk 
 3. Open the **Analyst**, **Fixer**, and **Tester** findings in the report. Compare **Original** with **After patch** in the check ledger.
 4. Use **Download verified patch** to save the diff, or ask the result chatbot **“What changed, and how was it verified?”**
 
-The hosted demo uses a pinned public repository with a reproducible build failure. In our hosted rehearsal, the original build failed, the patched copy built successfully and passed its original tests, and the Kiro chatbot explained the result. One public run reached the verified report in about **23 seconds**. Run times and model responses can vary.
+The hosted demo uses a pinned public repository with a reproducible build failure. In the December 4 judging rehearsal, the original failed and the patched copy built, passed its original tests offline, and returned a downloadable diff. In a separate hosted rehearsal, the Kiro chatbot explained the finished result.
+
+## Design for the Costume Contest
+
+The cemetery is the entry point. The investigation screen uses the keepers and the recent stage trail to show who is working and what the worker has measured. The final autopsy report keeps the before-and-after check ledger beside the keeper findings, so the theatrical presentation helps visitors follow an actual repair. Keyboard-selectable keeper controls and narrow-screen layouts support the same flow on smaller screens.
 
 ## How the keepers work
 
@@ -30,7 +34,7 @@ The report separates the model’s diagnosis and proposed patch from the checks 
 
 Kiro CLI contributed to development and also runs inside the product. During development, we used Kiro for backend specifications, repair orchestration, focused tests, and workspace visuals. At runtime, Kiro powers the Analyst, Fixer, and result chatbot. The chatbot receives selected facts from the finished job so visitors can ask about the evidence in front of them.
 
-The [Kiro usage record](.kiro/KIRO_USAGE.md) records Kiro requests and contributions by milestone, the difference between development and runtime usage, and what was verified. The [specifications and steering files](.kiro/) are available alongside the source.
+See the [Kiro usage record](.kiro/KIRO_USAGE.md), [backend specification](.kiro/specs/backend-foundation/), and [steering files](.kiro/steering/) for how we used Kiro and what we verified.
 
 ## Deployment
 
@@ -46,9 +50,12 @@ Frontend changes deploy from GitHub through Vercel. Backend changes require upda
 
 ## Run locally on Windows
 
-Install Node.js 22.13+, pnpm, Docker Desktop with Linux containers, and Kiro CLI. Sign in to Kiro before running a live repair. Install dependencies in the repository root and in `backend/`, then pull the two images:
+Install Node.js 22.13+, pnpm, Docker Desktop with Linux containers, and Kiro CLI. From the repository root, sign in and run the setup:
 
 ```powershell
+kiro-cli login
+pnpm install
+pnpm --dir backend install --ignore-workspace
 docker pull node:22-alpine
 docker pull alpine/git:2.47.2
 .\scripts\start-demo.ps1 -Check
@@ -69,4 +76,4 @@ The launcher prints the local site and workspace URLs. Press **Ctrl+C** in that 
 
 ## License
 
-Original GRAVEYARD code and documentation are available under the [MIT License](LICENSE). Third-party packages and assets carry their own terms.
+Original GRAVEYARD code and documentation are available under the [MIT License](LICENSE). Bundled fonts include their own license notices. See [asset credits and licensing](docs/asset-credits.md) for the media inventory and items awaiting confirmation.

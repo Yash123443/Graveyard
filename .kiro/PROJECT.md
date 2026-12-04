@@ -4,9 +4,9 @@ Factual summary. Not a verbatim log.
 
 ## Overview
 
-GRAVEYARD is an immersive 3D cemetery UI (React / Three.js) where each gravestone represents an abandoned GitHub repository. The planned real workflow: clone a repository, analyse it, diagnose problems, repair code, build, test, and verify. Three agent roles drive the workflow — Analyst (investigates), Fixer (repairs), Tester (verifies).
+GRAVEYARD is a React and Three.js cemetery that leads visitors into Repository Autopsy, a live GitHub repair workspace. The project is prepared for Kiroween 2026's Costume Contest.
 
-The 3D intro is a demonstration. The separate repair workspace (`#/workspace`) is connected to the backend for job creation, metadata, queued-job cancel and the SSE event feed. Job processing (worker, acquisition, agents, results) is not connected.
+The hosted workspace accepts the pinned judging fixture. Kiro CLI powers the Analyst, Fixer, and result chatbot. Docker tests the patch in a disposable copy. The workspace displays live job progress, keeper findings, and the verified diff. See the [README](../README.md) for the hosted walkthrough and the [Kiro usage record](KIRO_USAGE.md) for historical milestones and local experiments.
 
 **Project owner:** Yash (backend). Teammate handles frontend.
 
@@ -49,6 +49,7 @@ Package manager: pnpm 10.12.1 (both workspaces).
 - Patch apply and repair verification (nothing applies a patch; `repair.verified` is always `false`)
 - Patch endpoint (a model-authored proposal is readable only inside the result payload)
 - Automatic restart-recovery coordinator beyond the worker's periodic `recoverOnce`
+- npm-modern-v1 acquisition (2026-12-04, Kiro, NOT compiled or run): `npm-modern-lock.ts` plans scoped, nested and platform-selected lock entries and checks single tarballs; `github-source.ts` has an opt-in byte-identity-checked 1 MiB lockfile read; `planScriptsProject` can add advisory `modern-profile-assessed` findings to refused plans. None of it is wired into the worker, and nothing downloads or installs the plan. See DEVELOPMENT.md.
 
 ## Backend — integrated worker path (written 2026-11-15; later compiled and tested externally, see DEVELOPMENT.md "external verification of build, tests and a real Analyst call")
 
@@ -477,3 +478,7 @@ Kiro CLI implemented the unpinned execution path in `backend/src/github-runner.t
 
 ## 2026-12-01 — Repair result chat
 Kiro CLI implemented the owner-authenticated chat route, bounded Kiro adapter, result facts and focused tests. Codex connected the website, corrected configuration and evidence mapping, and verified a typed question in Chrome against the live Kiro CLI with a temporary cancelled job. The seven focused tests passed. Each question sends selected result facts and recent conversation to Kiro; the original repository is never passed to the chat. The default CLI generation is v2. Set GRAVEYARD_KIRO_CLI_GENERATION=off to disable chat.
+
+## Project detection and root + child npm installs (written 2026-12-04, NOT compiled or run)
+
+Kiro added `project-detect.ts` (presence-only detection of npm, pnpm, Yarn, Bun, workspaces, other languages, declared build/test commands and install hooks from the validated git tree listing), `npm-nested-policy.ts` (root plus one child installed by a root postinstall of exactly `npm --prefix <dir> install|ci`, each directory validated independently with the existing gates and bounds) and the matching driver, pipeline, snapshot, acquisition-sequencing, runner and cleanup changes. The hook is never executed; the child is installed with `npm ci --offline --ignore-scripts` in the same network-none container. pnpm and Yarn are detected and reported, not run. TRACEWISE reaches this path but is expected to stay `unsupported-repository` because its frontend lock exceeds the per-directory package, layout and size bounds. Details, the remaining gap and verification commands: `backend/DEVELOPMENT.md`, entry 2026-12-04. No test or Docker result exists yet.

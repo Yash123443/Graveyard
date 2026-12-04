@@ -1,5 +1,7 @@
 # Backend handoff
 
+This document describes the legacy cemetery event interface. The [current judging flow](../../README.md) opens the Repository Autopsy workspace and uses the backend job and result APIs.
+
 The cemetery scene does not run repository repairs in the browser. When the repair service has completed its work, it can publish a result to the page with `window.dispatchRepairResult(result)` or dispatch a `graveyard:repair-result` `CustomEvent` whose `detail` is the same object.
 
 The result must provide `repositoryName`, `rootCause`, `breakingDependency`, `breakingVersion`, `repairsAttempted` (string array), `changesMade` (string array), `buildResult`, `testResult`, `verificationResult`, and `finalStatus`. Result fields are shown verbatim in the archive; absent results are labeled as unavailable.

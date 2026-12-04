@@ -2,6 +2,8 @@
 
 Node.js / TypeScript / Fastify API for the GRAVEYARD automated dependency-repair service.
 
+For the Costume Contest judging walkthrough, use the [hosted workspace](https://graveyard-nu-silk.vercel.app/#/workspace) and choose **Use demo repository**. The [root README](../README.md) describes the full app and the [demo launcher](../scripts/README.md) starts the frontend, API, and worker together. The quick start below runs the API process on its own.
+
 Recommended Node.js: **22 LTS** (minimum 22.13.0; tested locally on 26.7.0).  
 Package manager: **pnpm 10.12.1** (declared in `packageManager` field).
 

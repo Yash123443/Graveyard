@@ -1,5 +1,7 @@
 # GRAVEYARD TODO
 
+This is the original 3D environment task list. The [submission checklist](docs/submission.md) tracks the items for Kiroween 2026.
+
 ## Establish a working React + Vite 3D foundation
 
 - Use React + Vite for the frontend.
