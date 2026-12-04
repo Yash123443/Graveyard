@@ -15,7 +15,7 @@
 | Category and written description | Costume Contest. The Devpost text below describes the deployed experience and the verified workflow. |
 | Kiro write-up | Ready to paste below. The dated usage record documents the work Kiro did and the checks performed afterward. |
 | Public YouTube demo | Pending. Upload a public video showing the app working, aim for under three minutes, and add its link to Devpost. Confirm playback while signed out. |
-| Third-party media | Pending clearance for the tree, two recordings, and any artwork without a documented source. The [asset ledger](asset-credits.md) lists the files and available evidence. Use cleared media in the video. |
+| Media credits | The original Manus task records generation of the tree, ambience, and gate creak. The [asset ledger](asset-credits.md) records the evidence, published Manus policy, and remaining artwork whose source is unverified. |
 | Demo fixture | The [fixture](https://github.com/yash123443/graveyard-npm-repair-fixture/tree/f3fe0aadbc7b62b28d583e21879ad8bb47f90751) is public. GitHub reports no standalone license for it. The project’s MIT license is in the main GRAVEYARD repository. Confirm the team’s permission to use and distribute the fixture separately. |
 | Entrant and team details | Confirm who submits for the team and complete the Devpost eligibility fields. The earliest commit found locally is dated November 1, inside the submission window. The team should confirm the work began during that window and disclose any pre-existing work used. |
 | Optional bonuses | Enter bonuses only if the team meets their separate requirements. The blog is optional for Costume Contest. |
@@ -34,9 +34,11 @@ The judging rehearsal used the hosted release. The local public-repository exper
 
 **Try it.** Open the [hosted workspace](https://graveyard-nu-silk.vercel.app/#/workspace) and choose **Use demo repository**. Our hosted rehearsal reproduced the build failure, verified a patch in a disposable copy, and returned the diff.
 
+**Asset credits.** The dead-tree model, cemetery ambience, and gate creak were generated with Manus. [Asset credits and licensing](https://github.com/Yash123443/Graveyard/blob/main/docs/asset-credits.md)
+
 ## Devpost Kiro write-up
 
-We used Kiro CLI to develop the backend specification, implement milestone-sized changes, write focused regression tests, and create parts of the Halloween repair interface. Requirements, design, and tasks gave Kiro context about the repair workflow. Steering files recorded the product scope, the repository layout, and the Docker execution rules. The usage record distinguishes Kiro’s contributions from integration, independent testing, and deployment work.
+We used Kiro CLI to develop the backend specification, implement the repair workflow in stages, and write focused regression tests. On the frontend, Kiro built the initial repair workspace, the live investigation feed, and the routing between the cemetery and the workspace. Requirements, design, and tasks gave Kiro context about the repair workflow. Steering files recorded the product scope, repository layout, and Docker execution rules. The usage record documents Kiro’s contributions, integration work, independent testing, and deployment.
 
 In the live app, Kiro CLI powers the Analyst, Fixer, and result chatbot. The Analyst explains the failing build from bounded evidence. The Fixer proposes a small change. Docker then applies the proposal to a disposable copy and runs the build and original tests. Only a verified result exposes the patch for download. The chatbot answers questions from selected facts in the completed report.
 

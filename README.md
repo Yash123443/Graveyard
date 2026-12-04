@@ -16,6 +16,8 @@ GRAVEYARD turns a GitHub repair into a haunted investigation. Walk through an in
 
 The hosted demo uses a pinned public repository with a reproducible build failure. In the December 4 judging rehearsal, the original failed and the patched copy built, passed its original tests offline, and returned a downloadable diff. In a separate hosted rehearsal, the Kiro chatbot explained the finished result.
 
+The hosted demo runs in your browser. Kiro CLI and Docker run on the backend, so visitors can use the demo without installing either.
+
 ## Design for the Costume Contest
 
 The cemetery is the entry point. The investigation screen uses the keepers and the recent stage trail to show who is working and what the worker has measured. The final autopsy report keeps the before-and-after check ledger beside the keeper findings, so the theatrical presentation helps visitors follow an actual repair. Keyboard-selectable keeper controls and narrow-screen layouts support the same flow on smaller screens.
@@ -76,4 +78,4 @@ The launcher prints the local site and workspace URLs. Press **Ctrl+C** in that 
 
 ## License
 
-Original GRAVEYARD code and documentation are available under the [MIT License](LICENSE). Bundled fonts include their own license notices. See [asset credits and licensing](docs/asset-credits.md) for the media inventory and items awaiting confirmation.
+Original GRAVEYARD code and documentation are available under the [MIT License](LICENSE). Bundled fonts include their own license notices. The dead-tree model, cemetery ambience, and gate-creak effect were generated with Manus. See [asset credits and licensing](docs/asset-credits.md) for the generation records and media inventory.
